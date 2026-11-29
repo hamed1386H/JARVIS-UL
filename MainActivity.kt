@@ -2321,6 +2321,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setTtsEngineMode("device")
             return
         }
+        if (q.contains("از موتور آفلاین استفاده کن") || q.contains("موتور آفلاین رو فعال کن") ||
+            q.contains("موتور آفلاین را فعال کن")) {
+            setTtsEngineMode("avacore")
+            return
+        }
+        if (q.contains("تنظیمات تشخیص گفتار") || q.contains("تنظیمات تبدیل گفتار به متن")) {
+            try { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+            catch (_: Exception) { openSettings(Settings.ACTION_SETTINGS) }
+            status.text = "تنظیمات ورودی و تشخیص گفتار اندروید باز شد."
+            return
+        }
+        if (q.contains("مدل هوش مصنوعی آفلاین") && (q.contains("تغییر") || q.contains("انتخاب"))) {
+            selectLocalModel()
+            return
+        }
+        if (q.contains("تنظیمات صدا") || q.contains("تنظیم صدای جارویس")) {
+            showTtsEnginePicker()
+            return
+        }
         if (q.contains("انتخاب موتور صدا") || q.contains("تنظیم موتور صدا")) {
             showTtsEnginePicker()
             return
@@ -3573,7 +3592,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             if (ttsReady || (selectedTtsMode() == "api" && cloudTts.isConfigured())) pendingSpeech?.let { queued -> pendingSpeech = null; speak(queued) }
         } else {
-            if (tryFallbackTtsEngine()) return
+            if (selectedTtsMode() == "device" && tryFallbackTtsEngine()) return
             ttsReady = false
             status.text = if (cloudTts.isConfigured()) "صدای فارسی آنلاین آماده استفاده است." else "موتور تبدیل متن به گفتار گوشی راه‌اندازی نشد؛ صدای فارسی آنلاین را در تنظیمات فعال کن."
             if (cloudTts.isConfigured()) pendingSpeech?.let { queued -> pendingSpeech = null; speak(queued) }
