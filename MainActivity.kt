@@ -429,7 +429,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
-            "خودترمیم و خودارتقایی" to arrayOf("ورود به مرکز برنامه‌نویسی و خودترمیم JARVIS")
+            "خودساز و خودارتقایی" to arrayOf("ورود به مرکز برنامه‌نویسی و خودترمیم JARVIS")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }),
@@ -511,7 +511,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(18), dp(8), dp(18), dp(4))
         }
         val intro = TextView(this).apply {
-            text = "خودترمیم واقعی: جارویس سورس خودش را می‌خواند، با هوش آنلاین اصلاحیه کامل تولید می‌کند، پیش‌نمایش می‌دهد و فقط پس از تأیید تو آن را در شاخه جدا ثبت و APK جدید را می‌سازد."
+            text = "مرکز خودساز JARVIS: سورس را تحلیل می‌کند، با هوش آنلاین اصلاحیه می‌سازد و پس از تأیید تو، کل پروژه اندروید را در محیط کاملاً تمیز از بسته پایه و فایل‌های اصلی بازسازی می‌کند؛ سپس آزمون، کامپایل، بررسی امضا و APK آپدیت را انجام می‌دهد."
             textSize = 13f
             setTextColor(Color.LTGRAY)
             setPadding(0, 0, 0, dp(10))
