@@ -2,8 +2,8 @@ name: JARVIS full self-build 1.8.4
 
 on:
   push:
-    branches: [ 'feature/self-build-1.8.1', 'fix/1.8.4-command-routing-chat-scroll', 'fix/1.8.3-chat-text-input', 'fix/1.8.4-chat-ime-focus' ]
-    paths: [ '.github/workflows/self-build.yml', 'MainActivity.kt' ]
+    branches: [ 'feature/self-build-1.8.1', 'fix/1.8.4-command-routing-chat-scroll', 'fix/1.8.3-chat-text-input', 'fix/1.8.4-chat-ime-focus', 'jarvis-repair-*' ]
+    paths: [ '.github/workflows/self-build.yml', 'MainActivity.kt', 'SelfRepairEngine.kt' ]
   workflow_dispatch:
     inputs:
       rebuild_reason:
