@@ -169,7 +169,7 @@ jobs:
                   }
               }
           '''
-          s = s.replace('android {', 'android {\\n' + signing, 1)
+          s = s.replace('android {' + chr(10), 'android {' + chr(10) + signing + chr(10), 1)
           p.write_text(s)
           PY
           echo "JARVIS_KEYSTORE_PATH=$JARVIS_KEYSTORE_PATH" >> "$GITHUB_ENV"
