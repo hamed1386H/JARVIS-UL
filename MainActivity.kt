@@ -424,7 +424,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showJarvisSettings() {
         val groups = arrayOf(
             "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین"),
-            "صدا و گفتار" to arrayOf("انتخاب موتور خروجی صدا", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
+            "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی")
@@ -509,7 +509,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val localState = if (localAi.isLoaded()) "فعال و بارگذاری‌شده" else if (localModelFile.isFile) "فایل موجود، بارگذاری نشده" else "مدل دانلود نشده"
         val ttsState = if (!::tts.isInitialized) "ساخت‌نشده" else if (ttsReady) "آماده" else "آماده نیست"
         val wake = if (prefs.getBoolean("wake_mode_enabled", false)) "فعال (سرویس نیازمند بررسی)" else "خاموش"
-        val report = "گزارش سلامت JARVIS 1.7.5\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+        val report = "گزارش سلامت JARVIS 1.7.7\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
             "\nاندروید: " + android.os.Build.VERSION.RELEASE + " / API " + android.os.Build.VERSION.SDK_INT +
             "\nمیکروفون: " + (if (mic) "مجوز داده شده" else "مجوز داده نشده") +
             "\nدسترسی موسیقی: " + (if (music) "موجود" else "موجود نیست") +
@@ -1471,7 +1471,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "$label$marker\n$pkg"
         }.toTypedArray()
         val checked = engines.indexOfFirst { it.first == selectedTtsEnginePackage }.coerceAtLeast(0)
-        AlertDialog.Builder(this).setTitle("انتخاب موتور صدای JARVIS")
+        AlertDialog.Builder(this).setTitle("مدیریت موتورهای گفتار JARVIS (${engines.size} موتور شناسایی‌شده)")
+            .setMessage("موتور اصلی را انتخاب کن. در صورت خطا، JARVIS موتورهای نصب‌شده دیگر را به‌ترتیب امتحان می‌کند. برای افزودن موتور، ابتدا موتور TTS سازگار را از فروشگاه یا منبع معتبر نصب کن.")
             .setSingleChoiceItems(labels, checked) { dialog, which ->
                 val pkg = engines[which].first
                 if (pkg == selectedTtsEnginePackage) {
