@@ -63,6 +63,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var recognitionTimeoutRunnable: Runnable? = null
     private var ttsReady = false
     private var selectedTtsEnginePackage = ""
+    private var ttsFallbackAttempted = false
     @Volatile private var pendingSpeech: String? = null
     private var wakeMode = false
     private val executor = Executors.newSingleThreadExecutor()
@@ -1249,6 +1250,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     return@setSingleChoiceItems
                 }
                 selectedTtsEnginePackage = pkg
+                ttsFallbackAttempted = false
                 prefs.edit().putString("tts_engine_package", pkg).apply()
                 ttsReady = false
                 try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
@@ -1388,6 +1390,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun normalize(s: String): String = s.lowercase(Locale("fa", "IR"))
         .replace("ي", "ی").replace("ى", "ی").replace("ك", "ک").replace("‌", " ")
         .replace("ؤ", "و").replace("ۀ", "ه").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("ٱ", "ا")
+        .replace("اهنگ", "آهنگ")
         .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
         .replace("۰", "0").replace("۱", "1").replace("۲", "2").replace("۳", "3").replace("۴", "4").replace("۵", "5").replace("۶", "6").replace("۷", "7").replace("۸", "8").replace("۹", "9")
         .replace(Regex("[\\t\\r\\n ]+"), " ").trim()
@@ -1435,8 +1438,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun isMusicPlayRequest(q: String): Boolean {
         val hasMusic = listOf("آهنگ", "اهنگ", "موزیک", "موسیقی", "ترانه").any { q.contains(it) }
-        val hasPlay = listOf("بذار", "بزار", "پخش", "اجرا", "پلی", "play", "گوش بدیم", "گوش کنیم").any { q.contains(it) }
-        val impliedMusic = (q.contains("حال کنیم") || q.contains("حوصلم سر رفته") ||
+        val hasPlay = listOf("بذار", "بزار", "بذارم", "بزارم", "پخش", "پخش کن", "اجرا", "پلی", "play", "گوش بدیم", "گوش کنیم", "بزن", "شروع کن").any { q.contains(it) }
+        val impliedMusic = (q.contains("حال کنیم") || q.contains("حال بده") || q.contains("حوصلم سر رفته") ||
             q.contains("یه چیزی") || q.contains("یک چیزی")) && hasPlay
         return (hasMusic || impliedMusic) && hasPlay &&
             !q.contains("بعدی") && !q.contains("قبلی") && !q.contains("متوقف") && !q.contains("قطع")
@@ -2226,6 +2229,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun fallbackToDefaultTts(reason: String) {
+        if (ttsFallbackAttempted || selectedTtsEnginePackage.isBlank()) {
+            ttsReady = false
+            status.text = reason
+            return
+        }
+        ttsFallbackAttempted = true
+        val failedEngine = selectedTtsEnginePackage
+        selectedTtsEnginePackage = ""
+        prefs.edit().remove("tts_engine_package").apply()
+        ttsReady = false
+        status.text = "موتور صدای انتخاب‌شده فارسی را آماده نکرد؛ در حال امتحان موتور پیش‌فرض گوشی…"
+        try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
+        try {
+            tts = TextToSpeech(this, this)
+        } catch (_: Exception) {
+            status.text = "راه‌اندازی صدای فارسی ناموفق بود؛ موتور $failedEngine را در تنظیمات گفتار بررسی کن."
+        }
+    }
+
     override fun onInit(code: Int) {
         if (code == TextToSpeech.SUCCESS) {
             try {
@@ -2299,7 +2322,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             // support fa-IR through setLanguage while exposing an empty voices list.
             ttsReady = result >= TextToSpeech.LANG_AVAILABLE
             if (!ttsReady) {
-                status.text = "صدای فارسی روی موتور گفتار نصب یا پشتیبانی نمی‌شود؛ از تنظیمات، داده گفتار فارسی را نصب کن."
+                fallbackToDefaultTts("صدای فارسی روی موتور گفتار نصب یا پشتیبانی نمی‌شود؛ داده گفتار فارسی را نصب کن.")
+                return
             } else {
                 val engineLabel = when {
                     selectedTtsEnginePackage.contains("xiaomi", true) ||
@@ -2316,8 +2340,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 pendingSpeech?.let { queued -> pendingSpeech = null; speak(queued) }
             }
         } else {
-            ttsReady = false
-            status.text = "موتور تبدیل متن به گفتار گوشی راه‌اندازی نشد؛ موتور گفتار را در تنظیمات فعال کن."
+            fallbackToDefaultTts("موتور تبدیل متن به گفتار گوشی راه‌اندازی نشد؛ موتور گفتار را در تنظیمات فعال کن.")
         }
     }
 
