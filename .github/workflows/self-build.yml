@@ -1,0 +1,223 @@
+name: JARVIS full self-build 1.8.1
+
+on:
+  workflow_dispatch:
+    inputs:
+      rebuild_reason:
+        description: "Reason for rebuilding JARVIS"
+        required: false
+        default: "Full clean-room rebuild requested by JARVIS"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jarvis-self-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      JARVIS_SIGNING_CONFIGURED: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' }}
+    steps:
+      - name: Checkout approved source branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Create a completely fresh project workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s JARVIS_v1.3_LocalAI_GitHub.zip
+          rm -rf "$RUNNER_TEMP/jarvis-clean-room"
+          mkdir -p "$RUNNER_TEMP/jarvis-clean-room"
+          unzip -q JARVIS_v1.3_LocalAI_GitHub.zip -d "$RUNNER_TEMP/jarvis-clean-room"
+          test -f "$RUNNER_TEMP/jarvis-clean-room/app/build.gradle"
+          test -f "$RUNNER_TEMP/jarvis-clean-room/app/src/main/AndroidManifest.xml"
+          echo "JARVIS source archive extracted into an empty workspace."
+
+      - name: Reconstruct project from baseline and maintained source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/jarvis-clean-room"
+          install -D MainActivity.kt "$ROOT/app/src/main/java/com/chtai/assistant/MainActivity.kt"
+          install -D LocalAiEngine.kt "$ROOT/app/src/main/java/com/chtai/assistant/LocalAiEngine.kt"
+          install -D JarvisAgentCore.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisAgentCore.kt"
+          install -D JarvisOrbView.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisOrbView.kt"
+          install -D SelfRepairEngine.kt "$ROOT/app/src/main/java/com/chtai/assistant/SelfRepairEngine.kt"
+          install -D WakeWordService.kt "$ROOT/app/src/main/java/com/chtai/assistant/WakeWordService.kt"
+          install -D MusicPlaybackService.kt "$ROOT/app/src/main/java/com/chtai/assistant/MusicPlaybackService.kt"
+          install -D WhisperEngine.kt "$ROOT/app/src/main/java/com/chtai/assistant/WhisperEngine.kt"
+          install -D jarvis_llama.cpp "$ROOT/app/src/main/cpp/jarvis_llama.cpp"
+          install -D jarvis_whisper.cpp "$ROOT/app/src/main/cpp/jarvis_whisper.cpp"
+          install -D CMakeLists.txt "$ROOT/app/src/main/cpp/CMakeLists.txt"
+          cp -R launcher-res/. "$ROOT/app/src/main/res/"
+          python3 - "$ROOT/app/src/main/AndroidManifest.xml" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          additions = [
+            '    <uses-permission android:name="android.permission.READ_CONTACTS" />',
+            '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',
+            '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
+            '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />'
+          ]
+          for line in additions:
+            if line.split('"')[1] not in s:
+              s = s.replace('<manifest', '<manifest\n' + line, 1)
+          if 'android:icon="@mipmap/ic_launcher"' not in s:
+            s = s.replace('<application', '<application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"', 1)
+          if 'MusicPlaybackService' not in s:
+            s = s.replace('</application>', '        <service android:name=".MusicPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>')
+          p.write_text(s)
+          PY
+          test -s "$ROOT/app/src/main/java/com/chtai/assistant/MainActivity.kt"
+          test -s "$ROOT/app/src/main/java/com/chtai/assistant/SelfRepairEngine.kt"
+          test -s "$ROOT/app/src/main/cpp/jarvis_llama.cpp"
+          echo "Full app source tree reconstructed."
+
+      - name: Set release version 1.8.1
+        shell: bash
+        run: |
+          python3 - "$RUNNER_TEMP/jarvis-clean-room/app/build.gradle" <<'PY'
+          import re, sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          s, a = re.subn(r'versionCode\s+\d+', 'versionCode 181', s, count=1)
+          s, b = re.subn(r"versionName\s+['\"][^'\"]+['\"]", "versionName '1.8.1'", s, count=1)
+          if a != 1 or b != 1:
+            raise SystemExit('Could not set versionCode/versionName')
+          p.write_text(s)
+          PY
+
+      - name: Set up Java 17 and Gradle 8.9
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Configure Android SDK, NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          echo "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platform-tools" >> "$GITHUB_PATH"
+          yes | sdkmanager --sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}" --licenses
+          sdkmanager --sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Align Java and Kotlin JVM targets
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/jvm17.init.gradle" <<'EOF'
+          allprojects {
+            afterEvaluate {
+              def androidExt = extensions.findByName("android")
+              if (androidExt != null) {
+                androidExt.compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+                }
+              }
+              tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+                sourceCompatibility = JavaVersion.VERSION_17
+                targetCompatibility = JavaVersion.VERSION_17
+              }
+              tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach {
+                if (hasProperty("kotlinOptions")) kotlinOptions.jvmTarget = "17"
+              }
+            }
+          }
+          EOF
+
+      - name: Configure permanent JARVIS release signing
+        if: env.JARVIS_SIGNING_CONFIGURED == 'true'
+        working-directory: ${{ runner.temp }}/jarvis-clean-room
+        env:
+          JARVIS_KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
+          JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+          JARVIS_KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
+          JARVIS_KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$JARVIS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/jarvis-release.jks"
+          export JARVIS_KEYSTORE_PATH="$RUNNER_TEMP/jarvis-release.jks"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/build.gradle')
+          s = p.read_text()
+          signing = """
+              signingConfigs {
+                  stable {
+                      storeFile file(System.getenv('JARVIS_KEYSTORE_PATH'))
+                      storePassword System.getenv('JARVIS_KEYSTORE_PASSWORD')
+                      keyAlias System.getenv('JARVIS_KEY_ALIAS')
+                      keyPassword System.getenv('JARVIS_KEY_PASSWORD')
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.stable
+                      minifyEnabled false
+                  }
+              }
+          """
+          if 'signingConfigs {' not in s:
+            s = s.replace('android {' + chr(10), 'android {' + chr(10) + signing + chr(10), 1)
+          p.write_text(s)
+          PY
+          {
+            echo "JARVIS_KEYSTORE_PATH=$JARVIS_KEYSTORE_PATH"
+            echo "JARVIS_KEYSTORE_PASSWORD=$JARVIS_KEYSTORE_PASSWORD"
+            echo "JARVIS_KEY_ALIAS=$JARVIS_KEY_ALIAS"
+            echo "JARVIS_KEY_PASSWORD=$JARVIS_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Verify permanent signing key is available
+        run: |
+          test "$JARVIS_SIGNING_CONFIGURED" = "true" || {
+            echo "Permanent JARVIS release signing secrets are missing; refusing to create an update APK."
+            exit 1
+          }
+
+      - name: Run project tests and build debug plus release APK
+        working-directory: ${{ runner.temp }}/jarvis-clean-room
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" testDebugUnitTest lintDebug assembleDebug assembleRelease
+
+      - name: Verify release certificate matches permanent JARVIS key
+        working-directory: ${{ runner.temp }}/jarvis-clean-room
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/jarvis-cert.txt"
+          ACTUAL=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/jarvis-cert.txt" | head -n1 | tr '[:upper:]' '[:lower:]')
+          EXPECTED="1aa67f659f2316427f50c4226b72c94e7c0f096463020cb3e65caa827a836d48"
+          test "$ACTUAL" = "$EXPECTED" || { echo "Signing certificate mismatch; refusing to upload APK."; exit 1; }
+
+      - name: Upload signed installable JARVIS 1.8.1 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-1.8.1-SELF-BUILD-UPDATE
+          path: |
+            ${{ runner.temp }}/jarvis-clean-room/app/build/outputs/apk/release/app-release.apk
+            ${{ runner.temp }}/jarvis-clean-room/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
