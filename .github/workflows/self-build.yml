@@ -73,7 +73,7 @@ jobs:
             '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />'
           ]
           import re
-          root = re.search(r'<manifest\\b[^>]*>', s, flags=re.S)
+          root = re.search(r'<manifest\b[^>]*>', s, flags=re.S)
           if not root:
             raise SystemExit('Manifest root element not found')
           missing = [line for line in additions if line.split('"')[1] not in s]
