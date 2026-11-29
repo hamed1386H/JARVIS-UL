@@ -94,6 +94,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val localAi = LocalAiEngine()
     private val agentCore by lazy { JarvisAgentCore(this) }
     private val selfRepair by lazy { SelfRepairEngine(this) }
+    @Volatile private var pendingSelfRepairPatch: SelfRepairEngine.ProposedPatch? = null
     private val whisper = WhisperEngine()
     private val requestWhisperModel = 106
     private val requestDownloadFolder = 108
@@ -623,26 +624,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 if (!isFinishing) {
                                     val preview = patch.content.take(1800)
                                     addSelfRepairChatStage("۲/۴ · پیش‌نویس اصلاحیه آماده شد.\nفایل: ${patch.path}\nتوضیح: ${patch.summary}\n\nپیش‌نمایش:\n$preview")
-                                    AlertDialog.Builder(this@MainActivity)
-                                        .setTitle("تأیید اصلاح JARVIS")
-                                        .setMessage("این تغییر فقط روی شاخه تعمیر جداگانه نسخه 1.8.4 ثبت می‌شود. سپس یک Pull Request آزمایشی ساخته و ساخت APK از GitHub Actions آغاز می‌شود. شاخه اصلی دست‌نخورده می‌ماند. آیا اجازه ثبت این اصلاحیه را می‌دهی؟")
-                                        .setPositiveButton("تأیید و ثبت") { _, _ ->
-                                            addSelfRepairChatStage("۳/۴ · تأیید شد؛ در حال ساخت شاخه تعمیر از نسخه 1.8.4 و ثبت اصلاحیه…")
-                                            executor.execute {
-                                                try {
-                                                    val repairBranch = selfRepair.newRepairBranch()
-                                                    selfRepair.writeApprovedFile(repairBranch, patch.path, patch.content, "JARVIS self-repair: ${patch.path}")
-                                                    val prUrl = selfRepair.createPullRequest(repairBranch, "JARVIS self-repair: ${patch.path}", "Automated repair proposal based on JARVIS 1.8.4.\\n\\n${patch.summary}\\n\\nBuild is dispatched for verification; this PR remains unmerged.")
-                                                    runOnUiThread { if (!isFinishing) addSelfRepairChatStage("۴/۴ · اصلاحیه در GitHub ثبت شد.\\nشاخه: $repairBranch\\nدرخواست بررسی: $prUrl\\nدر حال آغاز ساخت APK…") }
-                                                    selfRepair.startBuild(repairBranch)
-                                                    runOnUiThread { if (!isFinishing) addSelfRepairChatStage("ساخت APK برای شاخه $repairBranch به GitHub Actions سپرده شد. نتیجه باید از بخش Actions بررسی شود.") }
-                                                } catch (e: Exception) {
-                                                    runOnUiThread { if (!isFinishing) addSelfRepairChatStage("ثبت اصلاحیه یا آغاز ساخت ناموفق بود: ${e.message ?: "خطای ناشناخته"}") }
-                                                }
-                                            }
-                                        }
-                                        .setNegativeButton("فعلاً نه", null)
-                                        .show()
+                                    pendingSelfRepairPatch = patch
+                                    addSelfRepairChatStage("۳/۴ · پیش‌نویس آماده است و هنوز چیزی در GitHub تغییر نکرده. اگر اصلاحیه را قبول داری، همین‌جا بنویس «تأیید اصلاحیه». برای لغو بنویس «لغو اصلاحیه».")                                 .show()
                                 }
                             }
                         } catch (e: Exception) {
@@ -654,6 +637,38 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         dialog.show()
     }
+    private fun approvePendingSelfRepair() {
+        val patch = pendingSelfRepairPatch
+        if (patch == null) {
+            reply("اصلاحیه تأییدنشده‌ای برای ثبت وجود ندارد.")
+            return
+        }
+        pendingSelfRepairPatch = null
+        addSelfRepairChatStage("تأیید دریافت شد؛ در حال ساخت شاخه تعمیر از نسخه 1.8.4 و ثبت اصلاحیه…")
+        executor.execute {
+            try {
+                val repairBranch = selfRepair.newRepairBranch()
+                selfRepair.writeApprovedFile(repairBranch, patch.path, patch.content, "JARVIS self-repair: ${patch.path}")
+                val prUrl = selfRepair.createPullRequest(
+                    repairBranch,
+                    "JARVIS self-repair: ${patch.path}",
+                    "Automated repair proposal based on JARVIS 1.8.4.\\n\\n${patch.summary}\\n\\nThis PR remains unmerged pending review."
+                )
+                runOnUiThread {
+                    if (!isFinishing) addSelfRepairChatStage("اصلاحیه ثبت شد.\\nشاخه: $repairBranch\\nدرخواست بررسی: $prUrl\\nدر حال آغاز ساخت APK…")
+                }
+                selfRepair.startBuild(repairBranch)
+                runOnUiThread {
+                    if (!isFinishing) addSelfRepairChatStage("ساخت APK نسخه 1.8.4 برای شاخه $repairBranch به GitHub Actions سپرده شد. نتیجه از بخش Actions قابل پیگیری است.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (!isFinishing) addSelfRepairChatStage("ثبت اصلاحیه یا آغاز ساخت ناموفق بود: ${e.message ?: "خطای ناشناخته"}")
+                }
+            }
+        }
+    }
+
     private fun showJarvisDiagnostics(share: Boolean) {
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -1915,6 +1930,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun handleCommand(raw: String) {
         val q = normalize(raw).trim()
+        if (q == normalize("تأیید اصلاحیه") || q == normalize("تایید اصلاحیه")) {
+            approvePendingSelfRepair()
+            return
+        }
+        if (q == normalize("لغو اصلاحیه")) {
+            pendingSelfRepairPatch = null
+            reply("اصلاحیه لغو شد؛ هیچ فایلی در GitHub تغییر نکرد.")
+            return
+        }
         if (isSelfBuildRequest(q)) {
             showSelfRepairConsole()
             return
