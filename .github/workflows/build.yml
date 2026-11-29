@@ -65,6 +65,38 @@ jobs:
               p.write_text(s)
           PY
 
+      - name: Enforce JARVIS 1.6.3 version and wake-service manifest
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          gradle = Path('jarvis-source/app/build.gradle')
+          if not gradle.exists():
+              raise SystemExit('app/build.gradle not found in source archive')
+          text = gradle.read_text()
+          text, code_count = re.subn(r'versionCode\\s+\\d+', 'versionCode 163', text, count=1)
+          text, name_count = re.subn(r"versionName\\s+['\\"][^'\\"]+['\\"]", "versionName '1.6.3'", text, count=1)
+          if not code_count or not name_count:
+              raise SystemExit('Could not update Android versionCode/versionName')
+          gradle.write_text(text)
+          manifest = Path('jarvis-source/app/src/main/AndroidManifest.xml')
+          xml = manifest.read_text()
+          required_permissions = [
+              'android.permission.RECORD_AUDIO',
+              'android.permission.FOREGROUND_SERVICE',
+              'android.permission.FOREGROUND_SERVICE_MICROPHONE',
+              'android.permission.POST_NOTIFICATIONS',
+              'android.permission.WAKE_LOCK',
+          ]
+          for permission in required_permissions:
+              if permission not in xml:
+                  xml = xml.replace('<manifest', '<manifest\\n    <uses-permission android:name="' + permission + '" />', 1)
+          service = '<service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" />'
+          if 'android:name=".WakeWordService"' not in xml:
+              xml = xml.replace('</application>', '        ' + service + '\\n    </application>', 1)
+          manifest.write_text(xml)
+          PY
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:

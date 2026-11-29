@@ -96,10 +96,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val wakeDetectedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == WakeWordService.ACTION_WAKE_DETECTED && activityVisible) {
-                wakePromptPending = true
-                reply("در خدمتم، بگو چه کاری انجام بدهم")
+                handleWakeDetected()
             }
         }
+    }
+
+    private fun handleWakeDetected() {
+        wakeMode = prefs.getBoolean("wake_mode_enabled", wakeMode)
+        if (!wakeMode || !activityVisible || isFinishing) return
+        wakePromptPending = true
+        reply("در خدمتم، بگو چه کاری انجام بدهم")
+    }
+
+    private fun consumeWakeIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(WakeWordService.EXTRA_WAKE_DETECTED, false) == true) {
+            intent.removeExtra(WakeWordService.EXTRA_WAKE_DETECTED)
+            handleWakeDetected()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) setIntent(intent)
+        consumeWakeIntent(intent)
     }
     private val modelDownloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -112,6 +131,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        wakeMode = prefs.getBoolean("wake_mode_enabled", false)
         // Prefer Xiaomi's installed TTS engine silently; fall back to Google, then the system default.
         val ttsEngines = try {
             packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), 0)
@@ -536,7 +556,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 IntentFilter(WakeWordService.ACTION_WAKE_DETECTED), ContextCompat.RECEIVER_NOT_EXPORTED)
             wakeReceiverRegistered = true
         }
-        // Push-to-talk only: never start microphone capture automatically on resume.
+        consumeWakeIntent(intent)
+        // Restore only a wake service that the user previously enabled. This runs while
+        // the Activity is visible, satisfying Android's microphone foreground-service rules.
+        if (wakeMode && !wakePromptPending && !wakeCommandInProgress &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
+            (android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)) {
+            startWakeServiceNow()
+        }
+        // Push-to-talk remains manual unless the user explicitly enabled wake mode.
     }
 
     override fun onPause() {
@@ -1101,7 +1129,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun toggleWakeMode() {
-        if (isWakeServiceRunning()) {
+        if (prefs.getBoolean("wake_mode_enabled", false) || isWakeServiceRunning()) {
             wakeMode = false
             prefs.edit().putBoolean("wake_mode_enabled", false).apply()
             stopService(Intent(this, WakeWordService::class.java))
@@ -1120,6 +1148,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startWakeServiceNow() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            wakeMode = false
+            prefs.edit().putBoolean("wake_mode_enabled", false).apply()
+            reply("برای گوش‌به‌زنگ، اجازه میکروفون لازم است")
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            wakeMode = false
+            prefs.edit().putBoolean("wake_mode_enabled", false).apply()
+            reply("برای نمایش وضعیت گوش‌به‌زنگ، اجازه اعلان لازم است")
+            return
+        }
         try {
             wakeMode = true
             prefs.edit().putBoolean("wake_mode_enabled", true).apply()
@@ -1128,7 +1169,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {
             wakeMode = false
             prefs.edit().putBoolean("wake_mode_enabled", false).apply()
-            reply("فعال‌سازی سرویس ممکن نشد؛ مجوز میکروفون، اعلان و محدودیت باتری را بررسی کن")
+            reply("فعال‌سازی سرویس ممکن نشد؛ مجوز میکروفون و تنظیم شروع خودکار شیائومی را بررسی کن")
         }
     }
 

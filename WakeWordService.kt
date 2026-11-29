@@ -8,16 +8,30 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Local-only wake listener. No Android/Google SpeechRecognizer is used. */
+/**
+ * Local-only wake listener.
+ *
+ * The service owns the microphone while standby is enabled. On detecting the wake phrase
+ * it releases AudioRecord and posts a notification which the user can tap to open JARVIS.
+ * This avoids trying to launch an Activity or a microphone recognizer from the background,
+ * both of which are restricted on modern Android versions.
+ */
 class WakeWordService : Service() {
     private val running = AtomicBoolean(false)
-    private var worker: Thread? = null
+    @Volatile private var worker: Thread? = null
+    @Volatile private var activeRecorder: AudioRecord? = null
     private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var retryCount = 0
+    @Volatile private var destroyed = false
+
     private val channelId = "cht_wake_service"
     private val notificationId = 7701
 
@@ -29,8 +43,8 @@ class WakeWordService : Service() {
             val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
             wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "CHTAI:WakeWord")
             wakeLock?.setReferenceCounted(false)
-            wakeLock?.acquire()
-        } catch (_: Exception) {}
+            wakeLock?.acquire(10L * 60L * 60L * 1000L)
+        } catch (_: Exception) { }
     }
 
     private fun createChannel() {
@@ -40,98 +54,177 @@ class WakeWordService : Service() {
         }
     }
 
-    private fun buildNotification(message: String): Notification {
-        val open = Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP }
-        val content = PendingIntent.getActivity(this, 7702, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private fun buildNotification(message: String, wakeDetected: Boolean = false): Notification {
+        val open = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (wakeDetected) putExtra(EXTRA_WAKE_DETECTED, true)
+        }
+        val content = PendingIntent.getActivity(
+            this, 7702, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val stop = Intent(this, WakeWordService::class.java).setAction(ACTION_STOP)
-        val stopPending = PendingIntent.getService(this, 7703, stop, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stopPending = PendingIntent.getService(
+            this, 7703, stop, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("JARVIS فعال است")
+            .setContentTitle(if (wakeDetected) "JARVIS صدایت را شنید" else "JARVIS فعال است")
             .setContentText(message)
             .setContentIntent(content)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(android.R.drawable.ic_media_pause, "توقف گوش‌به‌زنگ", stopPending)
+            .apply {
+                if (wakeDetected) addAction(android.R.drawable.ic_media_play, "بازکردن و فرمان دادن", content)
+                addAction(android.R.drawable.ic_media_pause, "توقف گوش‌به‌زنگ", stopPending)
+            }
             .build()
     }
 
-    private fun updateNotification(message: String) {
-        getSystemService(NotificationManager::class.java).notify(notificationId, buildNotification(message))
+    private fun updateNotification(message: String, wakeDetected: Boolean = false) {
+        getSystemService(NotificationManager::class.java)
+            .notify(notificationId, buildNotification(message, wakeDetected))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopSelf()
+            running.set(false)
+            try { activeRecorder?.stop() } catch (_: Exception) { }
+            try { worker?.interrupt() } catch (_: Exception) { }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (running.compareAndSet(false, true)) {
-            worker = Thread { localWakeLoop() }.also { it.name = "Jarvis-Local-Wake"; it.start() }
-        }
+        startWorkerIfNeeded()
         return START_STICKY
     }
 
+    private fun findWhisperModel(): File? {
+        val downloadDir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        val candidates = listOfNotNull(
+            downloadDir?.let { File(it, "ggml-base.bin") },
+            downloadDir?.let { File(it, "ggml-base-persian-q8_0.bin") },
+            File(filesDir, "ggml-base.bin"),
+            File(filesDir, "ggml-base-persian-q8_0.bin"),
+            File(File(filesDir, "models"), "ggml-base.bin"),
+            File(File(filesDir, "models"), "ggml-base-persian-q8_0.bin")
+        )
+        return candidates.firstOrNull { it.isFile && it.length() > 15_000_000L }
+    }
+
+    private fun startWorkerIfNeeded() {
+        if (destroyed || !running.compareAndSet(false, true)) return
+        worker = Thread({
+            localWakeLoop()
+        }, "Jarvis-Local-Wake").also { it.start() }
+    }
+
     private fun localWakeLoop() {
-        val model = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: File(filesDir, "models"), "ggml-base-persian-q8_0.bin")
-        if (!model.isFile || model.length() < 50_000_000L) {
-            updateNotification("برای گوش‌به‌زنگ آفلاین، ابتدا مدل Whisper را در JARVIS دانلود کن")
+        val model = findWhisperModel()
+        if (model == null) {
             running.set(false)
+            updateNotification("مدل Whisper پیدا نشد؛ JARVIS را باز کن و مدل گفتار را دانلود کن")
+            getSharedPreferences("cht_ai", Context.MODE_PRIVATE).edit()
+                .putBoolean("wake_mode_enabled", false).apply()
             stopSelf()
             return
         }
+
         val engine = WhisperEngine()
         var recorder: AudioRecord? = null
         try {
+            updateNotification("در حال بارگذاری مدل Whisper آفلاین")
             engine.load(model.absolutePath)
+
             val rate = 16000
-            val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            check(min > 0)
-            recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 12800))
-            check(recorder.state == AudioRecord.STATE_INITIALIZED)
+            val min = AudioRecord.getMinBufferSize(
+                rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            )
+            check(min > 0) { "AudioRecord buffer unavailable: $min" }
+
+            recorder = AudioRecord(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                rate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(min, rate * 2 * 2)
+            )
+            check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone recorder initialization failed" }
+            activeRecorder = recorder
             recorder.startRecording()
+            check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not enter recording state" }
+
+            retryCount = 0
             updateNotification("گوش‌به‌زنگ آفلاین فعال است؛ بگو جارویس")
-            val chunk = ShortArray(rate * 4)
-            while (running.get()) {
+            val chunk = ShortArray(rate * 2)
+
+            while (running.get() && !Thread.currentThread().isInterrupted) {
                 var offset = 0
-                while (offset < chunk.size && running.get()) {
-                    val n = recorder.read(chunk, offset, chunk.size - offset)
-                    if (n > 0) offset += n
+                while (offset < chunk.size && running.get() && !Thread.currentThread().isInterrupted) {
+                    val count = recorder.read(chunk, offset, chunk.size - offset)
+                    if (count > 0) offset += count
+                    else if (!running.get() || Thread.currentThread().isInterrupted) break
+                    else throw IllegalStateException("AudioRecord.read failed: $count")
                 }
-                if (!running.get()) break
+                if (!running.get() || Thread.currentThread().isInterrupted) break
+                if (offset == 0) continue
+
                 val samples = FloatArray(offset) { chunk[it].toFloat() / 32768f }
                 val heard = engine.transcribe(samples).lowercase()
-                    .replace("ي", "ی").replace("ك", "ک")
-                if (listOf("جارویس", "هی جارویس", "جارویس بیدار شو", "جارویس گوش کن").any { heard.contains(it) }) {
-                    // Release the microphone before the Activity starts command recognition.
-                    // The foreground service remains alive; MainActivity restarts the listener
-                    // after JARVIS has finished speaking the command response.
+                    .replace("ي", "ی")
+                    .replace("ك", "ک")
+                    .replace(" ", "")
+                val wakePhrases = listOf("جارویس", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن")
+                if (wakePhrases.any { heard.contains(it) }) {
                     running.set(false)
-                    updateNotification("جارویس بیدار شد؛ منتظر فرمان صوتی")
+                    updateNotification("جارویس بیدار شد؛ برای فرمان دادن اعلان را لمس کن", wakeDetected = true)
                     sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
                     break
                 }
             }
-        } catch (e: Exception) {
-            updateNotification("گوش‌به‌زنگ محلی متوقف شد: ${e.message ?: "خطا"}")
-            running.set(false)
+        } catch (error: Exception) {
+            if (!destroyed && running.get()) {
+                running.set(false)
+                updateNotification("خطای گوش‌به‌زنگ؛ تلاش دوباره برای راه‌اندازی")
+                retryCount++
+                if (retryCount <= 3) {
+                    mainHandler.postDelayed({ startWorkerIfNeeded() }, 3000L * retryCount)
+                } else {
+                    getSharedPreferences("cht_ai", Context.MODE_PRIVATE).edit()
+                        .putBoolean("wake_mode_enabled", false).apply()
+                    updateNotification("گوش‌به‌زنگ متوقف شد؛ JARVIS را باز و دوباره فعال کن")
+                    stopSelf()
+                }
+            }
         } finally {
-            try { recorder?.stop() } catch (_: Exception) {}
-            try { recorder?.release() } catch (_: Exception) {}
-            try { engine.unload() } catch (_: Exception) {}
+            activeRecorder = null
+            try { recorder?.stop() } catch (_: Exception) { }
+            try { recorder?.release() } catch (_: Exception) { }
+            try { engine.unload() } catch (_: Exception) { }
+            if (worker === Thread.currentThread()) worker = null
         }
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Do not stop the user-enabled foreground listener when the app task is swiped away.
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        destroyed = true
         running.set(false)
-        try { worker?.interrupt() } catch (_: Exception) {}
-        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) {}
+        mainHandler.removeCallbacksAndMessages(null)
+        try { activeRecorder?.stop() } catch (_: Exception) { }
+        try { worker?.interrupt() } catch (_: Exception) { }
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
         wakeLock = null
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
     companion object {
         const val ACTION_STOP = "com.chtai.assistant.STOP_WAKE"
         const val ACTION_WAKE_DETECTED = "com.chtai.assistant.WAKE_DETECTED"
+        const val EXTRA_WAKE_DETECTED = "com.chtai.assistant.EXTRA_WAKE_DETECTED"
     }
 }
