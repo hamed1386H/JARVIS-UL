@@ -36,6 +36,8 @@ import android.graphics.Typeface
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.content.ContentUris
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -1311,6 +1313,65 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         .replace("۰", "0").replace("۱", "1").replace("۲", "2").replace("۳", "3").replace("۴", "4").replace("۵", "5").replace("۶", "6").replace("۷", "7").replace("۸", "8").replace("۹", "9")
         .replace(Regex("[\\t\\r\\n ]+"), " ").trim()
 
+
+    private fun hasAllFilesAccess(): Boolean =
+        android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R || android.os.Environment.isExternalStorageManager()
+
+    private fun requestAllFilesAccess() {
+        if (hasAllFilesAccess()) { reply("دسترسی همه فایل‌ها فعال است."); return }
+        try {
+            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + packageName)))
+            reply("در صفحه تنظیمات، اجازه «مدیریت همه فایل‌ها» را فعال کن؛ سپس به JARVIS برگرد و فرمان را دوباره بگو.")
+        } catch (_: Exception) {
+            try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            catch (_: Exception) { reply("بازکردن تنظیم دسترسی همه فایل‌ها ممکن نشد.") }
+        }
+    }
+
+    private fun playRandomLocalMusic() {
+        if (!hasAllFilesAccess()) { requestAllFilesAccess(); return }
+        executor.execute {
+            try {
+                val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
+                    MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.MIME_TYPE)
+                val songs = mutableListOf<Triple<Long, String, String>>()
+                contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection,
+                    MediaStore.Audio.Media.IS_MUSIC + "!=0", null, MediaStore.Audio.Media.DATE_ADDED + " DESC")?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+                    val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+                    val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+                    while (cursor.moveToNext() && songs.size < 300) {
+                        val title = cursor.getString(titleCol) ?: cursor.getString(nameCol) ?: "آهنگ"
+                        val mime = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "audio/*" else "audio/*"
+                        songs.add(Triple(cursor.getLong(idCol), title, mime))
+                    }
+                }
+                runOnUiThread {
+                    if (songs.isEmpty()) { reply("هیچ آهنگی در حافظه گوشی پیدا نکردم؛ پوشه Music یا Downloads را بررسی کن."); return@runOnUiThread }
+                    val song = songs.random()
+                    val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.first)
+                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, song.third)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    try {
+                        startActivity(Intent.createChooser(viewIntent, "پخش آهنگ با برنامه موسیقی"))
+                        reply("آهنگ «" + song.second + "» را به برنامه موسیقی فرستادم.")
+                    } catch (_: Exception) { reply("برنامه موسیقی سازگار پیدا نشد یا نتوانستم آهنگ را باز کنم.") }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { reply("خواندن آهنگ‌ها ناموفق بود: " + (e.message ?: "خطای دسترسی")) }
+            }
+        }
+    }
+
+    private fun isMusicPlayRequest(q: String): Boolean {
+        val hasMusic = q.contains("آهنگ") || q.contains("موزیک") || q.contains("موسیقی")
+        val hasPlay = q.contains("بذار") || q.contains("بزار") || q.contains("پخش") || q.contains("اجرا") || q.contains("پلی") || q.contains("play")
+        return hasMusic && hasPlay && !q.contains("بعدی") && !q.contains("قبلی")
+    }
+
     private fun handleCommand(raw: String) {
         val q = normalize(raw).trim()
         if (q == "جارویس" || q == "هی جارویس" || q == "سلام جارویس" ||
@@ -1322,6 +1383,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (smsRequest != null) { beginSmsFlow(smsRequest.first, smsRequest.second); return }
         if (q.contains("پیام بده") || q.contains("پیامک بده") || q.contains("اس ام اس بده")) {
             reply("برای پیام‌دادن بگو: به نام مخاطب پیام بده، بنویس متن پیام"); return
+        }
+        if (q.contains("دسترسی") && (q.contains("همه فایل") || q.contains("تمام فایل"))) {
+            requestAllFilesAccess()
+            return
+        }
+        if (isMusicPlayRequest(q)) {
+            playRandomLocalMusic()
+            return
         }
         val requestedApp = extractAppLaunchTarget(q)
         if (requestedApp != null) {
