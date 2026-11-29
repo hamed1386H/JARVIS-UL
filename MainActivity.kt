@@ -118,7 +118,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         if (intent != null) setIntent(intent)
-        consumeWakeIntent(intent)
+        // If this Activity is being brought forward from the background, defer handling
+        // until onResume so the UI and microphone permission state are ready.
+        if (activityVisible) consumeWakeIntent(intent)
     }
     private val modelDownloadReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
