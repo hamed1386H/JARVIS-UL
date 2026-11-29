@@ -144,7 +144,7 @@ class WakeWordService : Service() {
     private fun localWakeLoop() {
         val model = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
             ?: File(filesDir, "models"), "ggml-base.bin")
-        if (!model.isFile || model.length() < 50_000_000L) {
+        if (!model.isFile || model.length() < 15_000_000L) {
             logWakeEvent("Whisper model missing or too small: " + model.absolutePath +
                 " / bytes=" + (if (model.exists()) model.length() else 0L))
             updateNotification("برای گوش‌به‌زنگ آفلاین، ابتدا مدل Whisper را در JARVIS دانلود کن")
@@ -193,11 +193,20 @@ class WakeWordService : Service() {
                 } else ""
 
                 if (hasWake && command.length < 2) {
-                    showAnswerNotification("در خدمتم؛ فرمانت را بگو")
-                    speakWithMicPaused(recorder, "در خدمتم")
-                    waitingForCommandUntil = System.currentTimeMillis() + 8000L
-                    updateNotification("در انتظار فرمان تو هستم")
-                    continue
+                    logWakeEvent("wake phrase detected: " + heard)
+                    // Hand control back to the main conversation UI. The previous code
+                    // only spoke from the background service and never notified MainActivity,
+                    // so the wake phrase could not actually open live command listening.
+                    val appVisible = getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
+                        .getBoolean("jarvis_activity_visible", false)
+                    running.set(false)
+                    if (appVisible) {
+                        sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
+                    } else {
+                        updateNotification("جارویس بیدار شد؛ برای گفتن فرمان وارد شو", true)
+                    }
+                    stopSelf()
+                    return
                 }
 
                 val actualCommand = when {
@@ -249,7 +258,7 @@ class WakeWordService : Service() {
             }
             val rms = sqrt(energy / n) / 32768.0
             // A firmer gate plus multiple active chunks rejects brief clicks and low room noise.
-            if (rms >= 0.0070) {
+            if (rms >= 0.0045) {
                 started = true
                 quietChunks = 0
                 speechChunks++
@@ -261,7 +270,7 @@ class WakeWordService : Service() {
             if (started && quietChunks >= 4) break
         }
         // Require at least ~600 ms of actual voice activity before sending audio to Whisper.
-        if (!started || speechChunks < 3 || speechEnergy / speechChunks < 0.0070 ||
+        if (!started || speechChunks < 3 || speechEnergy / speechChunks < 0.0045 ||
             samples.size < rate * 3 / 5) return null
         return FloatArray(samples.size) { samples[it].toFloat() / 32768f }
     }
