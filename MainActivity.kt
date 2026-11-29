@@ -532,64 +532,38 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(18), dp(8), dp(18), dp(4))
         }
         val intro = TextView(this).apply {
-            text = "مرکز خودساز JARVIS: سورس را تحلیل می‌کند، با هوش آنلاین اصلاحیه می‌سازد و پس از تأیید تو، کل پروژه اندروید را در محیط کاملاً تمیز از بسته پایه و فایل‌های اصلی بازسازی می‌کند؛ سپس آزمون، کامپایل، بررسی امضا و APK آپدیت را انجام می‌دهد."
+            text = "مرکز خودساز JARVIS: تنظیم اتصال در این پنجره انجام می‌شود؛ مراحل بررسی GitHub و تحلیل اصلاحیه در چت نمایش داده می‌شوند."
             textSize = 13f
             setTextColor(Color.LTGRAY)
             setPadding(0, 0, 0, dp(10))
         }
-        val repo = EditText(this).apply {
-            hint = "owner/repository"
-            setSingleLine(true)
-            setText(selfRepair.repository())
-        }
+        val repo = EditText(this).apply { hint = "owner/repository"; setSingleLine(true); setText(selfRepair.repository()) }
         val token = EditText(this).apply {
             hint = "GitHub token (Contents: Read/Write, Actions: Read/Write)"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
-        val filePath = EditText(this).apply {
-            hint = "مسیر فایل، مثلاً MainActivity.kt"
-            setSingleLine(true)
-            setText("MainActivity.kt")
-        }
-        val taskInput = EditText(this).apply {
-            hint = "مشکل را توضیح بده یا قابلیت موردنظرت را بنویس…"
-            minLines = 2
-            maxLines = 4
-            gravity = android.view.Gravity.TOP
-        }
+        val filePath = EditText(this).apply { hint = "مسیر فایل، مثلاً MainActivity.kt"; setSingleLine(true); setText("MainActivity.kt") }
+        val taskInput = EditText(this).apply { hint = "مشکل یا قابلیت موردنظر را توضیح بده…"; minLines = 2; maxLines = 4; gravity = android.view.Gravity.TOP }
         val statusText = TextView(this).apply {
             text = if (selfRepair.isConfigured()) "GitHub متصل است. برای تولید اصلاحیه، هوش آنلاین هم باید تنظیم شده باشد." else "ابتدا دسترسی GitHub را ذخیره کن."
             textSize = 12f
             setTextColor(Color.rgb(190, 174, 255))
             setPadding(0, dp(8), 0, dp(4))
         }
-        val proposeButton = Button(this).apply {
-            text = "تحلیل کد و تولید اصلاحیه با هوش مصنوعی"
-        }
-        panel.addView(intro)
-        panel.addView(repo)
-        panel.addView(token)
-        panel.addView(filePath)
-        panel.addView(taskInput)
-        panel.addView(proposeButton)
-        panel.addView(statusText)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("خودترمیم و خودارتقایی")
-            .setView(panel)
-            .setPositiveButton("ذخیره امن", null)
-            .setNeutralButton("بررسی سورس", null)
-            .setNegativeButton("بستن", null)
-            .create()
+        val proposeButton = Button(this).apply { text = "تحلیل فایل و نمایش اصلاحیه در چت" }
+        panel.addView(intro); panel.addView(repo); panel.addView(token); panel.addView(filePath)
+        panel.addView(taskInput); panel.addView(proposeButton); panel.addView(statusText)
+        val dialog = AlertDialog.Builder(this).setTitle("تنظیمات اتصال و خودساز").setView(panel)
+            .setPositiveButton("ذخیره امن", null).setNeutralButton("بررسی سورس در چت", null)
+            .setNegativeButton("بستن", null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 try {
                     selfRepair.saveConfiguration(repo.text.toString(), token.text.toString())
                     token.setText("")
                     statusText.text = "اتصال GitHub با Android Keystore رمزنگاری و ذخیره شد."
-                } catch (e: Exception) {
-                    statusText.text = e.message ?: "ذخیره تنظیمات ناموفق بود."
-                }
+                } catch (e: Exception) { statusText.text = e.message ?: "ذخیره تنظیمات ناموفق بود." }
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 try {
@@ -599,84 +573,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         return@setOnClickListener
                     }
                     token.setText("")
-                    if (!selfRepair.isConfigured()) {
-                        statusText.text = "ابتدا GitHub token را ذخیره کن."
-                        return@setOnClickListener
-                    }
+                    if (!selfRepair.isConfigured()) { statusText.text = "ابتدا GitHub token را ذخیره کن."; return@setOnClickListener }
                     dialog.dismiss()
-                    addSelfRepairChatStage("۱/۳ · اتصال GitHub برقرار شد؛ در حال خواندن ساختار مخزن و فایل‌های سورس…")
+                    addSelfRepairChatStage("۱/۳ · اتصال GitHub برقرار شد؛ در حال دریافت ساختار مخزن و فهرست فایل‌ها…")
                     executor.execute {
                         try {
                             val snapshot = selfRepair.inspectSource()
-                            val summary = "اتصال موفق\nشاخه پایه: ${snapshot.branch}\nفایل‌های قابل بررسی: ${snapshot.files.size}\n\nنمونه فایل‌ها:\n" +
-                                snapshot.files.take(24).joinToString("\n") { "• ${it.path}" }
-                            runOnUiThread {
-                                if (!isFinishing) addSelfRepairChatStage("۲/۳ · بررسی سورس کامل شد.\n$summary")
-                            }
+                            val summary = "شاخه پایه: \${snapshot.branch}\nفایل‌های قابل بررسی: \${snapshot.files.size}\n\n" +
+                                snapshot.files.take(24).joinToString("\n") { "• \${it.path}" }
+                            runOnUiThread { if (!isFinishing) addSelfRepairChatStage("۲/۳ · بررسی سورس تمام شد.\n$summary") }
                         } catch (e: Exception) {
-                            runOnUiThread { if (!isFinishing) addSelfRepairChatStage("بررسی GitHub ناموفق بود: ${e.message ?: "خطای ناشناخته"}") }
+                            runOnUiThread { if (!isFinishing) addSelfRepairChatStage("بررسی GitHub ناموفق بود: \${e.message ?: "خطای ناشناخته"}") }
                         }
                     }
-                } catch (e: Exception) {
-                    statusText.text = e.message ?: "خطا در تنظیم اتصال"
-                }
+                } catch (e: Exception) { statusText.text = e.message ?: "خطا در تنظیم اتصال" }
             }
             proposeButton.setOnClickListener {
                 try {
-                    if (!selfRepair.isConfigured()) {
-                        statusText.text = "ابتدا GitHub token را ذخیره کن."
-                        return@setOnClickListener
-                    }
-                    if (!agentCore.isOnlineConfigured()) {
-                        statusText.text = "ابتدا هوش آنلاین را از تنظیمات JARVIS پیکربندی کن."
-                        return@setOnClickListener
-                    }
+                    if (!selfRepair.isConfigured()) { statusText.text = "ابتدا GitHub token را ذخیره کن."; return@setOnClickListener }
+                    if (!agentCore.isOnlineConfigured()) { statusText.text = "ابتدا هوش آنلاین را از تنظیمات JARVIS پیکربندی کن."; return@setOnClickListener }
                     val path = filePath.text.toString().trim()
                     val task = taskInput.text.toString().trim()
-                    if (path.isBlank() || task.isBlank()) {
-                        statusText.text = "مسیر فایل و شرح مشکل را وارد کن."
-                        return@setOnClickListener
-                    }
+                    if (path.isBlank() || task.isBlank()) { statusText.text = "مسیر فایل و شرح مشکل را وارد کن."; return@setOnClickListener }
                     dialog.dismiss()
-                    addSelfRepairChatStage("۱/۴ · فایل $path خوانده می‌شود و درخواست تحلیل به هوش مصنوعی ارسال شد…")
+                    addSelfRepairChatStage("۱/۴ · در حال دریافت فایل $path از GitHub و تحلیل درخواست…")
                     executor.execute {
                         try {
                             val patch = selfRepair.proposeRepair(path, task, agentCore)
                             runOnUiThread {
-                                if (isFinishing) return@runOnUiThread
-                                val preview = patch.content.take(1800)
-                                addSelfRepairChatStage("۲/۴ · اصلاحیه آماده شد.\nفایل: ${patch.path}\nتوضیح: ${patch.summary}\n\nپیش‌نمایش کد:\n$preview")
-                                addSelfRepairChatStage("برای ثبت اصلاحیه و شروع ساخت، تأیید جداگانه لازم است؛ هنوز هیچ تغییری در GitHub ثبت نشده است.")
-                            }
-                        } catch (e: Exception) {
-                                                runOnUiThread {
-                                                    if (!isFinishing) {
-                                                        statusText.text = "ثبت یا ساخت ناموفق بود: ${e.message ?: "خطای ناشناخته"}"
-                                                        proposeButton.isEnabled = true
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }.show()
-                            }
-                        } catch (e: Exception) {
-                            runOnUiThread {
                                 if (!isFinishing) {
-                                    proposeButton.isEnabled = true
-                                    addSelfRepairChatStage("تولید اصلاحیه ناموفق بود: ${e.message ?: "خطای ناشناخته"}")
+                                    val preview = patch.content.take(1800)
+                                    addSelfRepairChatStage("۲/۴ · پیش‌نویس اصلاحیه آماده شد.\nفایل: \${patch.path}\nتوضیح: \${patch.summary}\n\nپیش‌نمایش:\n$preview")
+                                    addSelfRepairChatStage("۳/۴ · هنوز هیچ فایلی در GitHub تغییر نکرده و ساخت APK شروع نشده است؛ برای ثبت، تأیید جداگانه لازم است.")
                                 }
                             }
+                        } catch (e: Exception) {
+                            runOnUiThread { if (!isFinishing) addSelfRepairChatStage("تحلیل یا تولید اصلاحیه ناموفق بود: \${e.message ?: "خطای ناشناخته"}") }
                         }
                     }
-                } catch (e: Exception) {
-                    proposeButton.isEnabled = true
-                    statusText.text = e.message ?: "خطا در آماده‌سازی اصلاحیه"
-                }
+                } catch (e: Exception) { statusText.text = e.message ?: "خطا در آماده‌سازی اصلاحیه" }
             }
         }
         dialog.show()
     }
-
     private fun showJarvisDiagnostics(share: Boolean) {
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
