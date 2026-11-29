@@ -67,6 +67,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var ttsFallbackAttempted = false
     private val ttsInitTimeoutHandler = Handler(Looper.getMainLooper())
     private var ttsInitTimeoutRunnable: Runnable? = null
+    private val ttsPlaybackWatchdogHandler = Handler(Looper.getMainLooper())
+    private var ttsPlaybackWatchdogRunnable: Runnable? = null
     @Volatile private var pendingSpeech: String? = null
     @Volatile private var lastSpeechText: String = ""
     @Volatile private var lastTtsEvent: String = "هنوز صدایی پخش نشده"
@@ -370,11 +372,35 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         ttsInitTimeoutRunnable = null
     }
 
+    private fun cancelTtsPlaybackWatchdog() {
+        ttsPlaybackWatchdogRunnable?.let { ttsPlaybackWatchdogHandler.removeCallbacks(it) }
+        ttsPlaybackWatchdogRunnable = null
+    }
+
+    private fun scheduleTtsPlaybackWatchdog() {
+        cancelTtsPlaybackWatchdog()
+        val requestedText = lastSpeechText
+        ttsPlaybackWatchdogRunnable = Runnable {
+            if (lastSpeechText == requestedText && lastTtsEvent == "درخواست پخش ارسال شد") {
+                lastTtsError = "موتور گفتار تا ۸ ثانیه شروع پخش را گزارش نکرد."
+                pendingSpeech = requestedText
+                if (!ttsFallbackAttempted && selectedTtsEnginePackage.isNotBlank()) {
+                    fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال امتحان موتور پیش‌فرض گوشی…")
+                } else {
+                    status.text = "موتور گفتار درخواست را پذیرفت اما پخش را شروع نکرد؛ گزارش سلامت را بررسی کن."
+                    setJarvisMode(JarvisOrbView.Mode.IDLE)
+                }
+            }
+        }
+        ttsPlaybackWatchdogHandler.postDelayed(ttsPlaybackWatchdogRunnable!!, 8000L)
+    }
+
     private fun retryTtsInitialization() {
         ttsReady = false
         ttsFallbackAttempted = false
         pendingSpeech = "سلام. صدای فارسی JARVIS آماده شد."
         cancelTtsInitTimeout()
+        cancelTtsPlaybackWatchdog()
         try {
             if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
             selectedTtsEnginePackage = prefs.getString("tts_engine_package", "").orEmpty()
@@ -505,8 +531,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun testPersianSpeech() {
-        if (!::tts.isInitialized || !ttsReady) reply("موتور گفتار فارسی آماده نیست؛ گزارش سلامت را بررسی کن.")
-        else speak("سلام. صدای فارسی جارویس در حال آزمایش است.")
+        if (!::tts.isInitialized || !ttsReady) {
+            retryTtsInitialization()
+        } else {
+            speak("سلام. صدای فارسی جارویس در حال آزمایش است.")
+        }
     }
 
     private fun showAboutJarvis() {
@@ -1655,8 +1684,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             reply("در خدمتم")
             return
         }
-        if (!ttsReady && (q == "آماده کن" || q == "صدای فارسی را آماده کن" ||
-            q == "موتور صدا را آماده کن" || q == "صدا را آماده کن")) {
+        if (q == "آماده کن" || q == "صدای فارسی را آماده کن" ||
+            q == "موتور صدا را آماده کن" || q == "صدا را آماده کن") {
             addLog("JARVIS", "در حال راه‌اندازی مجدد موتور صدای فارسی…")
             retryTtsInitialization()
             return
@@ -2414,8 +2443,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
             pendingSpeech = lastSpeechText
             fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال تلاش با موتور پیش‌فرض گوشی…")
-        } else if (liveModeActive && activityVisible) {
-            scheduleLiveRestart()
+        } else {
+            scheduleTtsPlaybackWatchdog()
+            if (liveModeActive && activityVisible) scheduleLiveRestart()
         }
     }
 
@@ -2447,6 +2477,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun fallbackToDefaultTts(reason: String) {
+        cancelTtsPlaybackWatchdog()
         if (ttsFallbackAttempted || selectedTtsEnginePackage.isBlank()) {
             ttsReady = false
             status.text = reason
@@ -2483,11 +2514,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } catch (_: Exception) { }
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
+                    cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار شروع شد"
                     lastTtsStartAt = System.currentTimeMillis()
                     runOnUiThread { if (::orbView.isInitialized) { setJarvisMode(JarvisOrbView.Mode.SPEAKING); orbView.setAudioLevel(0.15f) } }
                 }
                 override fun onDone(utteranceId: String?) {
+                    cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار کامل شد"
                     lastTtsDoneAt = System.currentTimeMillis()
                     runOnUiThread {
@@ -2505,6 +2538,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
                 override fun onError(utteranceId: String?) {
+                    cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "خطا هنگام پخش گفتار"
                     lastTtsError = "TTS engine reported playback error"
                     runOnUiThread {
@@ -2581,6 +2615,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         cancelTtsInitTimeout()
+        cancelTtsPlaybackWatchdog()
         if (modelReceiverRegistered) {
             try { unregisterReceiver(modelDownloadReceiver) } catch (_: Exception) { }
             modelReceiverRegistered = false
