@@ -65,6 +65,11 @@ class JarvisGitHubSettings(private val activity: Activity) {
             setPadding(0, 12, 0, 8)
         }
         root.addView(status)
+        root.addView(android.widget.Button(activity).apply {
+            text = "پیش‌نمایش و ثبت تغییر در شاخه main"
+            isAllCaps = false
+            setOnClickListener { showWriteDialog(owner.text.toString().trim(), repo.text.toString().trim(), status) }
+        })
 
         val dialog = AlertDialog.Builder(activity)
             .setTitle("اتصال GitHub به JARVIS")
@@ -122,6 +127,49 @@ class JarvisGitHubSettings(private val activity: Activity) {
             }
         }
         dialog.show()
+    }
+
+    private fun showWriteDialog(owner: String, repo: String, status: TextView) {
+        if (!vault.hasToken()) {
+            status.text = "ابتدا اتصال GitHub را با یک توکن معتبر آزمایش کن."
+            return
+        }
+        val form = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 8)
+        }
+        val path = EditText(activity).apply { hint = "مسیر فایل در مخزن، مثلاً docs/notes.md"; singleLine = true }
+        val message = EditText(activity).apply { setText("Update file via JARVIS"); hint = "پیام commit"; singleLine = true }
+        val content = EditText(activity).apply {
+            hint = "محتوای کامل فایل جدید"
+            minLines = 8
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        form.addView(path)
+        form.addView(message)
+        form.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        AlertDialog.Builder(activity).setTitle("آماده‌سازی تغییر در GitHub")
+            .setMessage("محتوای فایل به‌صورت commit روی شاخه main ثبت می‌شود. فایل موجود جایگزین می‌شود؛ فایل جدید نیز ساخته می‌شود.")
+            .setView(form)
+            .setPositiveButton("بررسی و ادامه") { _, _ ->
+                val filePath = path.text.toString().trim()
+                val commitMessage = message.text.toString().trim()
+                val fileContent = content.text.toString()
+                if (filePath.isBlank() || commitMessage.isBlank()) {
+                    status.text = "مسیر فایل و پیام commit الزامی است."
+                    return@setPositiveButton
+                }
+                AlertDialog.Builder(activity).setTitle("تأیید نهایی ثبت تغییر")
+                    .setMessage("این تغییر مستقیماً روی شاخه main مخزن $owner/$repo ثبت می‌شود.\\n\\nفایل: $filePath\\nپیام: $commitMessage\\n\\nفقط اگر تغییر را بررسی کرده‌ای تأیید کن.")
+                    .setPositiveButton("بله، ثبت کن") { _, _ ->
+                        status.text = "در حال ثبت commit روی main…"
+                        runRequest(status) {
+                            GitHubApi(vault.read()).updateFile(owner, repo, filePath, fileContent, commitMessage)
+                            "تغییر با موفقیت روی main ثبت شد: $filePath"
+                        }
+                    }.setNegativeButton("لغو", null).show()
+            }.setNegativeButton("لغو", null).show()
     }
 
     private fun runRequest(status: TextView, work: () -> String) {
