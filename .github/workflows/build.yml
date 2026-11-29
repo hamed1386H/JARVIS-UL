@@ -54,7 +54,7 @@ jobs:
           p = Path('jarvis-source/app/src/main/AndroidManifest.xml')
           s = p.read_text()
           if 'MusicPlaybackService' not in s:
-              s = s.replace('</application>', '        <service android:name=".MusicPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\\n    </application>')
+              s = s.replace('</application>', '        <service android:name=".MusicPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>')
           missing = []
           if 'android.speech.RecognitionService' not in s:
               missing.append('''        <intent>
