@@ -579,11 +579,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     executor.execute {
                         try {
                             val snapshot = selfRepair.inspectSource()
-                            val summary = "شاخه پایه: \${snapshot.branch}\nفایل‌های قابل بررسی: \${snapshot.files.size}\n\n" +
-                                snapshot.files.take(24).joinToString("\n") { "• \${it.path}" }
+                            val summary = "شاخه پایه: ${snapshot.branch}\nفایل‌های قابل بررسی: ${snapshot.files.size}\n\n" +
+                                snapshot.files.take(24).joinToString("\n") { "• ${it.path}" }
                             runOnUiThread { if (!isFinishing) addSelfRepairChatStage("۲/۳ · بررسی سورس تمام شد.\n$summary") }
                         } catch (e: Exception) {
-                            runOnUiThread { if (!isFinishing) addSelfRepairChatStage("بررسی GitHub ناموفق بود: \${e.message ?: "خطای ناشناخته"}") }
+                            runOnUiThread { if (!isFinishing) addSelfRepairChatStage("بررسی GitHub ناموفق بود: ${e.message ?: "خطای ناشناخته"}") }
                         }
                     }
                 } catch (e: Exception) { statusText.text = e.message ?: "خطا در تنظیم اتصال" }
@@ -603,12 +603,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             runOnUiThread {
                                 if (!isFinishing) {
                                     val preview = patch.content.take(1800)
-                                    addSelfRepairChatStage("۲/۴ · پیش‌نویس اصلاحیه آماده شد.\nفایل: \${patch.path}\nتوضیح: \${patch.summary}\n\nپیش‌نمایش:\n$preview")
+                                    addSelfRepairChatStage("۲/۴ · پیش‌نویس اصلاحیه آماده شد.\nفایل: ${patch.path}\nتوضیح: ${patch.summary}\n\nپیش‌نمایش:\n$preview")
                                     addSelfRepairChatStage("۳/۴ · هنوز هیچ فایلی در GitHub تغییر نکرده و ساخت APK شروع نشده است؛ برای ثبت، تأیید جداگانه لازم است.")
                                 }
                             }
                         } catch (e: Exception) {
-                            runOnUiThread { if (!isFinishing) addSelfRepairChatStage("تحلیل یا تولید اصلاحیه ناموفق بود: \${e.message ?: "خطای ناشناخته"}") }
+                            runOnUiThread { if (!isFinishing) addSelfRepairChatStage("تحلیل یا تولید اصلاحیه ناموفق بود: ${e.message ?: "خطای ناشناخته"}") }
                         }
                     }
                 } catch (e: Exception) { statusText.text = e.message ?: "خطا در آماده‌سازی اصلاحیه" }
