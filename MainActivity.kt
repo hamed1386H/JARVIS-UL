@@ -65,6 +65,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var selectedTtsEnginePackage = ""
     private var ttsFallbackAttempted = false
+    private val ttsInitTimeoutHandler = Handler(Looper.getMainLooper())
+    private var ttsInitTimeoutRunnable: Runnable? = null
     @Volatile private var pendingSpeech: String? = null
     @Volatile private var lastSpeechText: String = ""
     @Volatile private var lastTtsEvent: String = "هنوز صدایی پخش نشده"
@@ -165,6 +167,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (selectedTtsEnginePackage.isNotBlank()) prefs.edit().putString("tts_engine_package", selectedTtsEnginePackage).apply()
         tts = if (preferredTtsEngine.isNullOrBlank()) TextToSpeech(this, this)
             else TextToSpeech(this, this, preferredTtsEngine)
+        scheduleTtsInitTimeout()
         restoreConversation()
         buildUi()
         registerModelDownloadReceiver()
@@ -186,28 +189,43 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(38), dp(18), dp(12))
+            setPadding(dp(16), dp(14), dp(16), dp(12))
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(2, 2, 10), Color.rgb(8, 5, 22), Color.rgb(1, 3, 12))
             )
         }
-        val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(actionButton("☰", "منوی جارویس") { showJarvisMenu() }, LinearLayout.LayoutParams(dp(48), dp(44)))
-        val brand = TextView(this).apply {
-            text = "J A R V I S"; textSize = 23f; letterSpacing = 0.28f; gravity = Gravity.CENTER
-            setTextColor(Color.rgb(245, 244, 255)); typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = glass(Color.argb(232, 12, 10, 31), Color.rgb(74, 72, 145), 20)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            elevation = dp(7).toFloat()
         }
-        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(actionButton("⚙", "تنظیمات JARVIS") { showJarvisSettings() }, LinearLayout.LayoutParams(dp(48), dp(44)))
-        root.addView(header)
+        header.addView(actionButton("☰", "منوی JARVIS") { showJarvisMenu() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val brandBlock = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        brandBlock.addView(TextView(this).apply {
+            text = "🤖"; textSize = 25f; gravity = Gravity.CENTER; setPadding(0, 0, dp(8), 0)
+        }, LinearLayout.LayoutParams(-2, -2))
+        val brandText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        brandText.addView(TextView(this).apply {
+            text = "JARVIS"; textSize = 19f; letterSpacing = 0.16f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(248, 247, 255)); typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        brandText.addView(TextView(this).apply {
+            text = "دستیار هوشمند شخصی"; textSize = 9f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(159, 170, 212)); letterSpacing = 0.04f
+        })
+        brandBlock.addView(brandText)
+        header.addView(brandBlock, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(actionButton("⚙", "تنظیمات JARVIS") { showJarvisSettings() }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        root.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
         dynamicIsland = TextView(this).apply {
             text = "●  JARVIS  ·  آماده‌باش"; textSize = 11f; letterSpacing = 0.04f; gravity = Gravity.CENTER
             setTextColor(Color.rgb(220, 208, 255)); setPadding(dp(22), dp(10), dp(22), dp(10))
             background = glass(Color.rgb(7, 6, 18), Color.rgb(116, 65, 205), 30); elevation = dp(10).toFloat()
         }
         root.addView(LinearLayout(this).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
+            gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(4))
             addView(dynamicIsland, LinearLayout.LayoutParams(-2, -2))
         })
         val orbStage = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
@@ -338,6 +356,39 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun glass(fill: Int, stroke: Int, radiusDp: Int): android.graphics.drawable.GradientDrawable = android.graphics.drawable.GradientDrawable().apply { setColor(fill); cornerRadius = dp(radiusDp).toFloat(); setStroke(dp(1), stroke) }
+
+    private fun scheduleTtsInitTimeout() {
+        ttsInitTimeoutRunnable?.let { ttsInitTimeoutHandler.removeCallbacks(it) }
+        ttsInitTimeoutRunnable = Runnable {
+            if (!ttsReady && !isFinishing) fallbackToDefaultTts("موتور صدای انتخاب‌شده پاسخ نداد؛ در حال امتحان موتور پیش‌فرض گوشی…")
+        }
+        ttsInitTimeoutHandler.postDelayed(ttsInitTimeoutRunnable!!, 15000L)
+    }
+
+    private fun cancelTtsInitTimeout() {
+        ttsInitTimeoutRunnable?.let { ttsInitTimeoutHandler.removeCallbacks(it) }
+        ttsInitTimeoutRunnable = null
+    }
+
+    private fun retryTtsInitialization() {
+        ttsReady = false
+        ttsFallbackAttempted = false
+        pendingSpeech = "سلام. صدای فارسی JARVIS آماده شد."
+        cancelTtsInitTimeout()
+        try {
+            if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
+            selectedTtsEnginePackage = prefs.getString("tts_engine_package", "").orEmpty()
+            tts = if (selectedTtsEnginePackage.isBlank()) TextToSpeech(this, this)
+                else TextToSpeech(this, this, selectedTtsEnginePackage)
+            status.text = "در حال راه‌اندازی دوباره موتور صدای فارسی…"
+            setJarvisMode(JarvisOrbView.Mode.THINKING)
+            scheduleTtsInitTimeout()
+        } catch (e: Exception) {
+            status.text = "راه‌اندازی دوباره صدا ناموفق بود: " + (e.message ?: "خطای ناشناخته")
+            setJarvisMode(JarvisOrbView.Mode.IDLE)
+        }
+    }
+
     private fun showJarvisSettings() {
         val groups = arrayOf(
             "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین"),
@@ -426,7 +477,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val localState = if (localAi.isLoaded()) "فعال و بارگذاری‌شده" else if (localModelFile.isFile) "فایل موجود، بارگذاری نشده" else "مدل دانلود نشده"
         val ttsState = if (!::tts.isInitialized) "ساخت‌نشده" else if (ttsReady) "آماده" else "آماده نیست"
         val wake = if (prefs.getBoolean("wake_mode_enabled", false)) "فعال (سرویس نیازمند بررسی)" else "خاموش"
-        val report = "گزارش سلامت JARVIS 1.7.3\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+        val report = "گزارش سلامت JARVIS 1.7.5\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
             "\nاندروید: " + android.os.Build.VERSION.RELEASE + " / API " + android.os.Build.VERSION.SDK_INT +
             "\nمیکروفون: " + (if (mic) "مجوز داده شده" else "مجوز داده نشده") +
             "\nدسترسی موسیقی: " + (if (music) "موجود" else "موجود نیست") +
@@ -1399,6 +1450,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
                 tts = TextToSpeech(this, this, pkg)
                 status.text = "در حال راه‌اندازی موتور صدای انتخاب‌شده…"
+                scheduleTtsInitTimeout()
                 dialog.dismiss()
             }.setNegativeButton("بستن", null).show()
     }
@@ -1601,6 +1653,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (q == "جارویس" || q == "هی جارویس" || q == "سلام جارویس" ||
             q == "جارویس بیدار شو" || q == "جارویس گوش کن") {
             reply("در خدمتم")
+            return
+        }
+        if (!ttsReady && (q == "آماده کن" || q == "صدای فارسی را آماده کن" ||
+            q == "موتور صدا را آماده کن" || q == "صدا را آماده کن")) {
+            addLog("JARVIS", "در حال راه‌اندازی مجدد موتور صدای فارسی…")
+            retryTtsInitialization()
             return
         }
         val smsRequest = parseSmsRequest(raw)
@@ -2323,10 +2381,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun reply(message: String) { status.text = message; addLog("JARVIS", message); speak(message) }
     private fun speak(message: String) {
-        if (!::tts.isInitialized) { pendingSpeech = message; return }
+        if (!::tts.isInitialized) {
+            pendingSpeech = message
+            status.text = "پاسخ متنی آماده است؛ موتور صدای فارسی در حال راه‌اندازی است."
+            setJarvisMode(JarvisOrbView.Mode.IDLE)
+            return
+        }
         if (!ttsReady) {
             pendingSpeech = message
-            status.text = "در انتظار آماده‌شدن صدای فارسی…"
+            status.text = "پاسخ متنی آماده است؛ صدای فارسی هنوز آماده نیست."
+            setJarvisMode(JarvisOrbView.Mode.IDLE)
             return
         }
         lastSpeechText = message.trim()
@@ -2386,8 +2450,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (ttsFallbackAttempted || selectedTtsEnginePackage.isBlank()) {
             ttsReady = false
             status.text = reason
+            setJarvisMode(JarvisOrbView.Mode.IDLE)
             return
         }
+        cancelTtsInitTimeout()
         ttsFallbackAttempted = true
         val failedEngine = selectedTtsEnginePackage
         selectedTtsEnginePackage = ""
@@ -2397,13 +2463,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
         try {
             tts = TextToSpeech(this, this)
+            scheduleTtsInitTimeout()
         } catch (_: Exception) {
-            status.text = "راه‌اندازی صدای فارسی ناموفق بود؛ موتور $failedEngine را در تنظیمات گفتار بررسی کن."
+            status.text = "راه‌اندازی صدای فارسی ناموفق بود؛ موتور " + failedEngine + " را در تنظیمات گفتار بررسی کن."
+            setJarvisMode(JarvisOrbView.Mode.IDLE)
         }
     }
 
     override fun onInit(code: Int) {
         if (code == TextToSpeech.SUCCESS) {
+            cancelTtsInitTimeout()
             try {
                 tts.setAudioAttributes(android.media.AudioAttributes.Builder()
                     .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
@@ -2511,6 +2580,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        cancelTtsInitTimeout()
         if (modelReceiverRegistered) {
             try { unregisterReceiver(modelDownloadReceiver) } catch (_: Exception) { }
             modelReceiverRegistered = false
