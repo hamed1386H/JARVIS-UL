@@ -9,7 +9,7 @@ on:
     paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: jarvis-build-${{ github.ref }}
@@ -189,25 +189,9 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-debug-apk
+          name: JARVIS-1.7.4-baseline-apk
           path: |
             jarvis-source/app/build/outputs/apk/debug/app-debug.apk
             jarvis-source/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
-          retention-days: 14
- 
-      - name: Publish primary APK to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.7.4
-          name: JARVIS 1.7.4
-          body: |
-            Official JARVIS 1.7.4 Android APK.
-            Install this APK over the previous version; do not uninstall first.
-          files: |
-            jarvis-source/app/build/outputs/apk/debug/app-debug.apk
-            jarvis-source/app/build/outputs/apk/release/app-release.apk
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          retention-days: 90
