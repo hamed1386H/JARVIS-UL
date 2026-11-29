@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
-    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
+    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
 
 permissions:
   contents: read
@@ -37,6 +37,7 @@ jobs:
           install -D LocalAiEngine.kt jarvis-source/app/src/main/java/com/chtai/assistant/LocalAiEngine.kt
           install -D jarvis_llama.cpp jarvis-source/app/src/main/cpp/jarvis_llama.cpp
           install -D JarvisAgentCore.kt jarvis-source/app/src/main/java/com/chtai/assistant/JarvisAgentCore.kt
+          install -D GitHubIntegration.kt jarvis-source/app/src/main/java/com/chtai/assistant/GitHubIntegration.kt
           install -D WakeWordService.kt jarvis-source/app/src/main/java/com/chtai/assistant/WakeWordService.kt
           install -D MusicPlaybackService.kt jarvis-source/app/src/main/java/com/chtai/assistant/MusicPlaybackService.kt
           install -D JarvisOrbView.kt jarvis-source/app/src/main/java/com/chtai/assistant/JarvisOrbView.kt
@@ -73,6 +74,22 @@ jobs:
               else:
                   s = s.replace('</manifest>', '    <queries>\\n' + block + '\\n    </queries>\\n</manifest>')
               p.write_text(s)
+          # The GitHub REST client needs the normal INTERNET permission in the APK manifest.
+          if 'android.permission.INTERNET' not in s:
+              s = s.replace('<manifest', '<manifest', 1)
+              s = s.replace('>', '>\\n    <uses-permission android:name="android.permission.INTERNET" />', 1)
+              p.write_text(s)
+          # Add the GitHub entry to the existing settings UI without disturbing other settings.
+          main = Path('jarvis-source/app/src/main/java/com/chtai/assistant/MainActivity.kt')
+          m = main.read_text()
+          old_group = '"هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین"),'
+          new_group = '"هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین", "اتصال GitHub"),'
+          old_actions = 'arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }),'
+          new_actions = 'arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),'
+          if old_group not in m or old_actions not in m:
+              raise SystemExit('Could not safely insert GitHub settings entry; source layout changed.')
+          m = m.replace(old_group, new_group, 1).replace(old_actions, new_actions, 1)
+          main.write_text(m)
           PY
 
       - name: Set JARVIS 1.7.9 version
