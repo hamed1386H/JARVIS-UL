@@ -3,7 +3,7 @@ name: JARVIS full self-build 1.8.4
 on:
   push:
     branches: [ 'feature/self-build-1.8.1', 'fix/1.8.4-command-routing-chat-scroll', 'fix/1.8.3-chat-text-input', 'fix/1.8.4-chat-ime-focus', 'jarvis-repair-*' ]
-    paths: [ '.github/workflows/self-build.yml', 'MainActivity.kt', 'SelfRepairEngine.kt' ]
+    paths: [ '.github/workflows/self-build.yml', 'MainActivity.kt', 'SelfRepairEngine.kt', 'JarvisUpdateManager.kt', 'update_file_paths.xml' ]
   workflow_dispatch:
     inputs:
       rebuild_reason:
@@ -12,7 +12,7 @@ on:
         default: "Full clean-room rebuild requested by JARVIS"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: jarvis-self-build-${{ github.ref }}
@@ -52,6 +52,8 @@ jobs:
           install -D JarvisAgentCore.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisAgentCore.kt"
           install -D JarvisOrbView.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisOrbView.kt"
           install -D SelfRepairEngine.kt "$ROOT/app/src/main/java/com/chtai/assistant/SelfRepairEngine.kt"
+          install -D JarvisUpdateManager.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisUpdateManager.kt"
+          install -D update_file_paths.xml "$ROOT/app/src/main/res/xml/jarvis_update_file_paths.xml"
           install -D WakeWordService.kt "$ROOT/app/src/main/java/com/chtai/assistant/WakeWordService.kt"
           install -D MusicPlaybackService.kt "$ROOT/app/src/main/java/com/chtai/assistant/MusicPlaybackService.kt"
           install -D WhisperEngine.kt "$ROOT/app/src/main/java/com/chtai/assistant/WhisperEngine.kt"
@@ -65,6 +67,7 @@ jobs:
           p = Path(sys.argv[1])
           s = p.read_text()
           additions = [
+            '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
             '    <uses-permission android:name="android.permission.READ_CONTACTS" />',
             '    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />',
             '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
@@ -81,6 +84,9 @@ jobs:
             s = s[:root.end()] + '\\n' + '\\n'.join(missing) + s[root.end():]
           if 'android:icon="@mipmap/ic_launcher"' not in s:
             s = s.replace('<application', '<application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"', 1)
+          provider = '''        <provider android:name="androidx.core.content.FileProvider" android:authorities="com.chtai.assistant.fileprovider" android:exported="false" android:grantUriPermissions="true">\n            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/jarvis_update_file_paths" />\n        </provider>\n'''
+          if 'com.chtai.assistant.fileprovider' not in s:
+            s = s.replace('</application>', provider + '</application>')
           if 'MusicPlaybackService' not in s:
             s = s.replace('</application>', '        <service android:name=".MusicPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>')
           p.write_text(s)
@@ -90,16 +96,17 @@ jobs:
           test -s "$ROOT/app/src/main/cpp/jarvis_llama.cpp"
           echo "Full app source tree reconstructed."
 
-      - name: Set release version 1.8.4
+      - name: Set release version 1.8.4 with monotonic update code
         shell: bash
         run: |
-          python3 - "$RUNNER_TEMP/jarvis-clean-room/app/build.gradle" <<'PY'
+          python3 - "$RUNNER_TEMP/jarvis-clean-room/app/build.gradle" "$GITHUB_RUN_NUMBER" <<'PY'
           import re, sys
           from pathlib import Path
           p = Path(sys.argv[1])
+          run_number = int(sys.argv[2])
           s = p.read_text()
-          s, a = re.subn(r'versionCode\s+\d+', 'versionCode 184', s, count=1)
-          s, b = re.subn(r"versionName\s+['\"][^'\"]+['\"]", "versionName '1.8.4'", s, count=1)
+          s, a = re.subn(r'versionCode\s+\d+', f'versionCode {184000 + run_number}', s, count=1)
+          s, b = re.subn(r"versionName\s+['\"][^'\"]+['\"]", f"versionName '1.8.4+build.{run_number}'", s, count=1)
           if a != 1 or b != 1:
             raise SystemExit('Could not set versionCode/versionName')
           p.write_text(s)
@@ -236,6 +243,29 @@ jobs:
           ACTUAL=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/jarvis-cert.txt" | head -n1 | tr '[:upper:]' '[:lower:]')
           EXPECTED="1aa67f659f2316427f50c4226b72c94e7c0f096463020cb3e65caa827a836d48"
           test "$ACTUAL" = "$EXPECTED" || { echo "Signing certificate mismatch; refusing to upload APK."; exit 1; }
+
+      - name: Calculate update checksum and version metadata
+        id: update
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$RUNNER_TEMP/jarvis-clean-room/app/build/outputs/apk/release/app-release.apk"
+          cp "$APK" "$RUNNER_TEMP/JARVIS-1.8.4.apk"
+          echo "sha256=$(sha256sum "$APK" | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+          echo "version_code=$((184000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
+      - name: Publish verified JARVIS update release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: jarvis-1.8.4-build-${{ github.run_number }}
+          name: JARVIS 1.8.4 build ${{ github.run_number }}
+          body: |
+            Automated signed JARVIS 1.8.4 update.
+            JARVIS_VERSION_CODE=${{ steps.update.outputs.version_code }}
+            JARVIS_SHA256=${{ steps.update.outputs.sha256 }}
+          files: ${{ runner.temp }}/JARVIS-1.8.4.apk
+          make_latest: true
+          overwrite_files: true
 
       - name: Upload signed installable JARVIS 1.8.4 APK
         uses: actions/upload-artifact@v4
