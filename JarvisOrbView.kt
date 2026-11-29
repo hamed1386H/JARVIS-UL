@@ -103,9 +103,9 @@ class JarvisOrbView(context: Context) : View(context) {
 
         // Neck and compact shoulder/chest base.
         val shoulder = Path().apply {
-            moveTo(112f, 325f); quadraticTo(124f, 300f, 150f, 296f)
-            lineTo(210f, 296f); quadraticTo(236f, 300f, 248f, 325f)
-            lineTo(276f, 374f); quadraticTo(180f, 420f, 84f, 374f); close()
+            moveTo(112f, 325f); quadTo(124f, 300f, 150f, 296f)
+            lineTo(210f, 296f); quadTo(236f, 300f, 248f, 325f)
+            lineTo(276f, 374f); quadTo(180f, 420f, 84f, 374f); close()
         }
         paint.style = Paint.Style.FILL
         paint.shader = LinearGradient(88f, 300f, 270f, 402f,
