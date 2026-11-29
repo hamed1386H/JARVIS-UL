@@ -5,7 +5,7 @@ name: Build JARVIS APK from source ZIP
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main, master, 'feature/self-repair-1.8.0' ]
     paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'SelfRepairEngine.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
 
 permissions:
