@@ -84,6 +84,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val requestWhisperModel = 106
     private val requestDownloadFolder = 108
     private val requestSmsContacts = 109
+    private val requestMusicPermission = 110
     private var pendingSmsRecipient = ""
     private var pendingSmsBody = ""
     private val PREF_DOWNLOAD_TREE = "jarvis_download_tree_uri"
@@ -1329,49 +1330,45 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun playRandomLocalMusic() {
-        if (!hasAllFilesAccess()) { requestAllFilesAccess(); return }
-        executor.execute {
-            try {
-                val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE,
-                    MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.MIME_TYPE)
-                val songs = mutableListOf<Triple<Long, String, String>>()
-                contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection,
-                    null, null, MediaStore.Audio.Media.DATE_ADDED + " DESC")?.use { cursor ->
-                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                    val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
-                    val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
-                    while (cursor.moveToNext() && songs.size < 300) {
-                        val title = cursor.getString(titleCol) ?: cursor.getString(nameCol) ?: "آهنگ"
-                        val mime = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "audio/*" else "audio/*"
-                        songs.add(Triple(cursor.getLong(idCol), title, mime))
-                    }
-                }
-                runOnUiThread {
-                    if (songs.isEmpty()) { reply("هیچ آهنگی در حافظه گوشی پیدا نکردم؛ پوشه Music یا Downloads را بررسی کن."); return@runOnUiThread }
-                    val song = songs.random()
-                    val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.first)
-                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, song.third)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    try {
-                        startActivity(viewIntent)
-                        val message = "آهنگ «" + song.second + "» در برنامه موسیقی باز شد."
-                        status.text = message
-                        addLog("JARVIS", message)
-                    } catch (_: Exception) { reply("برنامه موسیقی سازگار پیدا نشد یا نتوانستم آهنگ را باز کنم.") }
-                }
-            } catch (e: Exception) {
-                runOnUiThread { reply("خواندن آهنگ‌ها ناموفق بود: " + (e.message ?: "خطای دسترسی")) }
-            }
+        val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33)
+            Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (ContextCompat.checkSelfPermission(this, audioPermission) != PackageManager.PERMISSION_GRANTED &&
+            !hasAllFilesAccess()) {
+            ActivityCompat.requestPermissions(this, arrayOf(audioPermission), requestMusicPermission)
+            return
+        }
+        try {
+            val intent = Intent(this, MusicPlaybackService::class.java).setAction(MusicPlaybackService.ACTION_PLAY_RANDOM)
+            if (android.os.Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
+            status.text = "چشم، یه آهنگ برات پخش می‌کنم؛ بدون بازکردن برنامه موسیقی."
+            addLog("JARVIS", status.text.toString())
+            speak("چشم، بزن بریم!")
+        } catch (e: Exception) {
+            reply("شروع پخش موسیقی ممکن نشد: " + (e.message ?: "خطای ناشناخته"))
         }
     }
 
+    private fun sendMusicControl(action: String) {
+        try {
+            val intent = Intent(this, MusicPlaybackService::class.java).setAction(action)
+            if (android.os.Build.VERSION.SDK_INT >= 26) ContextCompat.startForegroundService(this, intent) else startService(intent)
+        } catch (_: Exception) { reply("کنترل موسیقی ممکن نشد؛ اول یک آهنگ پخش کن.") }
+    }
+
     private fun isMusicPlayRequest(q: String): Boolean {
-        val hasMusic = q.contains("آهنگ") || q.contains("اهنگ") || q.contains("موزیک") || q.contains("موسیقی")
-        val hasPlay = q.contains("بذار") || q.contains("بزار") || q.contains("پخش") || q.contains("اجرا") || q.contains("پلی") || q.contains("play")
-        return hasMusic && hasPlay && !q.contains("بعدی") && !q.contains("قبلی")
+        val hasMusic = listOf("آهنگ", "اهنگ", "موزیک", "موسیقی", "ترانه").any { q.contains(it) }
+        val hasPlay = listOf("بذار", "بزار", "پخش", "اجرا", "پلی", "play", "گوش بدیم", "گوش کنیم").any { q.contains(it) }
+        val impliedMusic = (q.contains("حال کنیم") || q.contains("حوصلم سر رفته") ||
+            q.contains("یه چیزی") || q.contains("یک چیزی")) && hasPlay
+        return (hasMusic || impliedMusic) && hasPlay &&
+            !q.contains("بعدی") && !q.contains("قبلی") && !q.contains("متوقف") && !q.contains("قطع")
+    }
+
+    private fun isMusicControlRequest(q: String): Boolean {
+        val musicContext = listOf("آهنگ", "اهنگ", "موزیک", "موسیقی", "پخش").any { q.contains(it) }
+        return musicContext && (q.contains("بعدی") || q.contains("قبلی") ||
+            q.contains("توقف") || q.contains("متوقف") || q.contains("قطع") ||
+            q.contains("ادامه") || q.contains("مکث") || q.contains("pause") || q.contains("next"))
     }
 
     private fun handleCommand(raw: String) {
@@ -1388,6 +1385,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (q.contains("دسترسی") && (q.contains("همه فایل") || q.contains("تمام فایل"))) {
             requestAllFilesAccess()
+            return
+        }
+        if (isMusicControlRequest(q)) {
+            when {
+                q.contains("بعدی") || q.contains("next") -> sendMusicControl(MusicPlaybackService.ACTION_NEXT)
+                q.contains("قبلی") -> sendMusicControl(MusicPlaybackService.ACTION_PREVIOUS)
+                q.contains("ادامه") -> sendMusicControl(MusicPlaybackService.ACTION_RESUME)
+                q.contains("توقف") || q.contains("متوقف") || q.contains("قطع") -> sendMusicControl(MusicPlaybackService.ACTION_STOP)
+                else -> sendMusicControl(MusicPlaybackService.ACTION_PAUSE)
+            }
             return
         }
         if (isMusicPlayRequest(q)) {
@@ -2127,6 +2134,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             else reply("بدون اجازه مخاطبین نمی‌توانم نام مخاطب را پیدا کنم.")
             return
         }
+        if (requestCode == requestMusicPermission) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) playRandomLocalMusic()
+            else reply("برای خواندن آهنگ‌های گوشی، مجوز موسیقی را از اندروید فعال کن.")
+            return
+        }
         if (requestCode == requestCorePermissions) {
             updatePermissionStatus()
             val micGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -2216,7 +2228,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         selectedTtsEnginePackage.contains("miui", true) ||
                         selectedTtsEnginePackage.contains("mibrain", true) -> "شیائومی"
                     selectedTtsEnginePackage == "com.google.android.tts" -> "Google"
-                    else -> "موتور پیش‌فرض گوشی"
+                    selectedTtsEnginePackage.contains("avacore", true) ||
+                        selectedTtsEnginePackage.contains("ava.core", true) ||
+                        selectedTtsEnginePackage.contains("آوا کور", true) -> "AvaCore"
+                    selectedTtsEnginePackage.isBlank() -> "موتور پیش‌فرض گوشی"
+                    else -> selectedTtsEnginePackage
                 }
                 status.text = "صدای فارسی JARVIS آماده است · $engineLabel"
                 pendingSpeech?.let { queued -> pendingSpeech = null; speak(queued) }
