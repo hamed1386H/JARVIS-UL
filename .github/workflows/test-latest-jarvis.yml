@@ -12,6 +12,8 @@ jobs:
   emulator-test:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      ANDROID_I_WANT_MY_TCG: "yes"
     steps:
       - name: Checkout tester
         uses: actions/checkout@v4
