@@ -791,6 +791,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onPause() {
         activityVisible = false
         liveModeActive = false
+        setLiveAudioCommunicationMode(false)
         cancelLiveRestart()
         if (wakeReceiverRegistered) {
             try { unregisterReceiver(wakeDetectedReceiver) } catch (_: Exception) {}
@@ -803,9 +804,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onPause()
     }
 
+
+    // Keep the audio stack in communication mode while live listening is active.
+    // This lets Android's voice path apply its platform echo-cancellation reference
+    // to the loudspeaker output instead of treating JARVIS playback as user speech.
+    private fun setLiveAudioCommunicationMode(enabled: Boolean) {
+        try {
+            val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+            if (enabled) {
+                audio.mode = AudioManager.MODE_IN_COMMUNICATION
+                @Suppress("DEPRECATION")
+                run { audio.isSpeakerphoneOn = true }
+            } else {
+                @Suppress("DEPRECATION")
+                run { audio.isSpeakerphoneOn = false }
+                audio.mode = AudioManager.MODE_NORMAL
+            }
+        } catch (_: Exception) { }
+    }
+
     private fun toggleLiveMode() {
         if (liveModeActive) {
             liveModeActive = false
+            setLiveAudioCommunicationMode(false)
             cancelLiveRestart()
             androidRecognitionActive = false
             destroySpeechRecognizer()
@@ -814,7 +835,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         liveModeActive = true
-        status.text = "گفتگوی زنده فعال شد؛ صحبت کن…"
+        setLiveAudioCommunicationMode(true)
+        status.text = "گفتگوی زنده فعال شد؛ حذف پژواک بلندگو فعال شد؛ صحبت کن…"
         beginListening()
     }
 
@@ -1028,7 +1050,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     )
                     check(minBuffer > 0) { "ضبط صدای ۱۶ کیلوهرتز در دسترس نیست." }
                     recorder = AudioRecord(
-                        MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                         rate,
                         AudioFormat.CHANNEL_IN_MONO,
                         AudioFormat.ENCODING_PCM_16BIT,
@@ -2680,6 +2702,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             wakeReceiverRegistered = false
         }
         liveModeActive = false
+        setLiveAudioCommunicationMode(false)
         cancelLiveRestart()
         androidRecognitionActive = false
         destroySpeechRecognizer()
