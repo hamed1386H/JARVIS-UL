@@ -298,10 +298,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(8), dp(5), dp(7), dp(5)); visibility = View.GONE
         }
         input = EditText(this).apply {
-            hint = "پیامت را برای JARVIS بنویس…"; setHintTextColor(Color.rgb(130, 128, 160))
-            setTextColor(Color.WHITE); textSize = 14f; setSingleLine(true); setPadding(dp(8), dp(8), dp(8), dp(8))
-            setBackgroundColor(Color.TRANSPARENT); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            hint = "پیامت را برای JARVIS بنویس…"
+            setHintTextColor(Color.rgb(130, 128, 160))
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            setSingleLine(true)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setBackgroundColor(Color.TRANSPARENT)
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isEnabled = true
+            isClickable = true
+            isCursorVisible = true
+            showSoftInputOnFocus = true
+            minHeight = dp(44)
         }
         composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         input.setOnFocusChangeListener { _, hasFocus ->
@@ -311,6 +326,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 chatToggle.text = "بستن چت"
                 chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
             }
+        }
+        input.setOnClickListener {
+            input.requestFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
         }
         input.setOnEditorActionListener { _, actionId, event ->
             val sendByIme = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
