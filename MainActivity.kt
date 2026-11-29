@@ -908,7 +908,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 override fun onResults(results: Bundle?) {
                     runOnUiThread {
-                        if (!androidRecognitionActive || isFinishing) return@runOnUiThread
+                        if (!androidRecognitionActive || isFinishing || interruptionCommandHandled) return@runOnUiThread
                         cancelAndroidRecognitionTimeout()
                         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()?.trim().orEmpty()
@@ -927,22 +927,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
-                    if (partial.length >= 5 && liveModeActive && ::tts.isInitialized && tts.isSpeaking && !interruptionCommandHandled) {
-                        val normalized = normalize(partial)
-                        val clearInterrupt = normalized.contains("جارویس") ||
-                            (isMusicPlayRequest(normalized) && (normalized.contains("یه آهنگ") || normalized.contains("یه چیزی") || normalized.contains("موزیک")))
-                        if (clearInterrupt) {
-                            interruptionCommandHandled = true
-                            runOnUiThread {
-                                if (!liveModeActive || isFinishing) return@runOnUiThread
-                                try { tts.stop() } catch (_: Exception) {}
-                                androidRecognitionActive = false
-                                destroySpeechRecognizer()
-                                setJarvisMode(JarvisOrbView.Mode.THINKING)
-                                addLog("شما", partial)
-                                addConversationMessage("user", partial)
-                                handleCommand(partial)
-                            }
+                    if (liveModeActive && ::tts.isInitialized && tts.isSpeaking && !interruptionCommandHandled &&
+                        isLikelyUserInterruption(partial)) {
+                        interruptionCommandHandled = true
+                        runOnUiThread {
+                            if (!liveModeActive || isFinishing) return@runOnUiThread
+                            // Stop speech immediately, then route the new utterance through the normal command handler.
+                            try { tts.stop() } catch (_: Exception) {}
+                            androidRecognitionActive = false
+                            destroySpeechRecognizer()
+                            setJarvisMode(JarvisOrbView.Mode.THINKING)
+                            status.text = "فرمان جدید دریافت شد؛ در حال اجرا…"
+                            addLog("شما", partial)
+                            addConversationMessage("user", partial)
+                            handleCommand(partial)
                         }
                     }
                 }
@@ -1020,6 +1018,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         try {
             voiceExecutor.execute {
                 var recorder: AudioRecord? = null
+                var echoCanceler: android.media.audiofx.AcousticEchoCanceler? = null
+                var noiseSuppressor: android.media.audiofx.NoiseSuppressor? = null
                 var recordingStarted = false
                 try {
                     val rate = 16000
@@ -1035,6 +1035,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         maxOf(minBuffer * 2, 12800)
                     )
                     check(recorder.state == AudioRecord.STATE_INITIALIZED) { "میکروفون آماده نشد." }
+                    // Apply hardware/platform echo cancellation where supported without closing the mic during TTS.
+                    try {
+                        if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) {
+                            echoCanceler = android.media.audiofx.AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
+                        }
+                    } catch (_: Exception) { echoCanceler = null }
+                    try {
+                        if (android.media.audiofx.NoiseSuppressor.isAvailable()) {
+                            noiseSuppressor = android.media.audiofx.NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+                        }
+                    } catch (_: Exception) { noiseSuppressor = null }
                     val chunk = ShortArray(320)
                     val samples = ArrayList<Float>(rate * 10)
                     var started = false
@@ -1042,7 +1053,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     var elapsedMs = 0
                     recorder.startRecording()
                     recordingStarted = true
-                    while (elapsedMs < 12000 && (!started || silenceMs < 900)) {
+                    while (elapsedMs < 12000 && (!started || silenceMs < 720)) {
                         val n = recorder.read(chunk, 0, chunk.size)
                         if (n == AudioRecord.ERROR_INVALID_OPERATION || n == AudioRecord.ERROR_BAD_VALUE ||
                             n == AudioRecord.ERROR_DEAD_OBJECT) {
@@ -1057,7 +1068,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         }
                         val rms = kotlin.math.sqrt(energy / n).toInt()
                         // Higher threshold rejects room noise that Whisper otherwise hallucinates as words.
-                        if (rms > 650) {
+                        if (rms > 430) {
                             started = true
                             silenceMs = 0
                         } else if (started) {
@@ -1105,6 +1116,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             recorder.stop()
                         }
                     } catch (_: Exception) { }
+                    try { echoCanceler?.release() } catch (_: Exception) { }
+                    try { noiseSuppressor?.release() } catch (_: Exception) { }
                     try { recorder?.release() } catch (_: Exception) { }
                     voiceCaptureActive.set(false)
                     runOnUiThread {
@@ -1626,8 +1639,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         .replace("اهنگ", "آهنگ")
         .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
         .replace("۰", "0").replace("۱", "1").replace("۲", "2").replace("۳", "3").replace("۴", "4").replace("۵", "5").replace("۶", "6").replace("۷", "7").replace("۸", "8").replace("۹", "9")
+        .replace(Regex("[،؛؟.!؟,:;]+"), " ")
         .replace(Regex("[\\t\\r\\n ]+"), " ").trim()
 
+    // Ignore partial transcripts that are merely JARVIS echo; accept natural user interruptions.
+    private fun isLikelyUserInterruption(raw: String): Boolean {
+        val candidate = normalize(raw)
+        if (candidate.length < 5) return false
+        val spoken = normalize(lastSpeechText)
+        if (spoken.isNotBlank() && (spoken == candidate || spoken.contains(candidate))) return false
+        val candidateWords = candidate.split(' ').filter { it.length > 1 }
+        if (candidateWords.isEmpty()) return false
+        val spokenWords = spoken.split(' ').filter { it.length > 1 }.toSet()
+        val contentWords = candidateWords.filterNot { it in setOf("من", "تو", "این", "اون", "یک", "یه", "رو", "را", "به", "از", "که", "و", "با") }
+        val compareWords = if (contentWords.isNotEmpty()) contentWords else candidateWords
+        val overlap = compareWords.count { it in spokenWords }.toFloat() / compareWords.size
+        if (overlap >= 0.60f) return false
+        val wakeWord = candidate.contains("جارویس")
+        val commandWords = listOf("برو", "باز", "ببند", "اجرا", "بازکن", "بذار", "بزار", "پخش", "متوقف", "قطع", "بعدی", "قبلی", "روشن", "خاموش", "زنگ", "تماس", "پیام", "بگو", "بخون", "جستجو", "دانلود", "پخش", "آهنگ", "اهنگ", "موزیک")
+        return wakeWord || (candidateWords.size >= 3 && (overlap < 0.35f || commandWords.any { candidate.contains(it) }))
+    }
 
     private fun hasAllFilesAccess(): Boolean =
         android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R || android.os.Environment.isExternalStorageManager()
