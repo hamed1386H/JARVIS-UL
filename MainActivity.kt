@@ -335,13 +335,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "🧠 هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین"),
             "🎙 صدا و گفتار" to arrayOf("انتخاب موتور خروجی صدا", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
             "📱 گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
-            "⚙️ دستیار و اطلاعات" to arrayOf("فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS")
+            "💾 پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }),
             arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
-            arrayOf<() -> Unit>({ toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() })
+            arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() })
         )
         AlertDialog.Builder(this).setTitle("تنظیمات JARVIS")
             .setItems(groups.map { it.first }.toTypedArray()) { _, group ->
@@ -1305,6 +1305,84 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (uri != null) importWhisperModel(uri) else reply("فایلی انتخاب نشد")
             return
         }
+        if (requestCode == 111 && resultCode == RESULT_OK) data?.data?.let { writeJarvisBackup(it) }
+        if (requestCode == 112 && resultCode == RESULT_OK) data?.data?.let { readJarvisBackup(it) }
+    }
+
+    private fun createJarvisBackup() {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+            putExtra(Intent.EXTRA_TITLE, "JARVIS-backup.json")
+        }
+        startActivityForResult(intent, 111)
+    }
+
+    private fun restoreJarvisBackup() {
+        AlertDialog.Builder(this).setTitle("بازیابی پشتیبان")
+            .setMessage("تنظیمات و تاریخچه فعلی با فایل پشتیبان جایگزین می‌شوند. ادامه می‌دهی؟")
+            .setPositiveButton("انتخاب فایل") { _, _ ->
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "application/json"
+                }
+                startActivityForResult(intent, 112)
+            }.setNegativeButton("لغو", null).show()
+    }
+
+    private fun writeJarvisBackup(uri: Uri) {
+        try {
+            val values = JSONObject()
+            for ((key, value) in prefs.all) {
+                val entry = JSONObject()
+                when (value) {
+                    is String -> entry.put("type", "s").put("value", value)
+                    is Boolean -> entry.put("type", "b").put("value", value)
+                    is Int -> entry.put("type", "i").put("value", value)
+                    is Long -> entry.put("type", "l").put("value", value.toString())
+                    is Float -> entry.put("type", "f").put("value", value.toDouble())
+                    is Set<*> -> entry.put("type", "set").put("value", JSONArray(value.filterIsInstance<String>()))
+                    else -> continue
+                }
+                values.put(key, entry)
+            }
+            val root = JSONObject().put("format", "jarvis-backup").put("schema", 1)
+                .put("preferences", values).put("conversation", conversation)
+            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(root.toString(2)) }
+                ?: throw IllegalStateException("فایل قابل نوشتن نیست")
+            reply("پشتیبان JARVIS ساخته شد")
+        } catch (e: Exception) { reply("ساخت پشتیبان ناموفق بود: ${e.message ?: "خطای فایل"}") }
+    }
+
+    private fun readJarvisBackup(uri: Uri) {
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw IllegalStateException("فایل قابل خواندن نیست")
+            val root = JSONObject(raw)
+            require(root.optString("format") == "jarvis-backup" && root.optInt("schema") == 1) { "فایل پشتیبان معتبر نیست" }
+            val values = root.getJSONObject("preferences")
+            val editor = prefs.edit().clear()
+            val keys = values.keys()
+            while (keys.hasNext()) {
+                val key = keys.next(); val entry = values.getJSONObject(key)
+                when (entry.optString("type")) {
+                    "s" -> editor.putString(key, entry.optString("value"))
+                    "b" -> editor.putBoolean(key, entry.optBoolean("value"))
+                    "i" -> editor.putInt(key, entry.optInt("value"))
+                    "l" -> editor.putLong(key, entry.optString("value").toLong())
+                    "f" -> editor.putFloat(key, entry.optDouble("value").toFloat())
+                    "set" -> {
+                        val a = entry.optJSONArray("value") ?: JSONArray()
+                        editor.putStringSet(key, (0 until a.length()).map { a.getString(it) }.toSet())
+                    }
+                }
+            }
+            check(editor.commit()) { "ذخیره تنظیمات انجام نشد" }
+            val history = root.optJSONArray("conversation") ?: JSONArray()
+            while (conversation.length() > 0) conversation.remove(0)
+            val first = (history.length() - maxHistoryMessages).coerceAtLeast(0)
+            for (i in first until history.length()) conversation.put(history.getJSONObject(i))
+            saveConversation()
+            reply("پشتیبان بازیابی شد؛ برای اعمال کامل تنظیمات، JARVIS را دوباره اجرا کن")
+        } catch (e: Exception) { reply("بازیابی ناموفق بود: ${e.message ?: "فایل نامعتبر"}") }
     }
 
     private fun normalize(s: String): String = s.lowercase(Locale("fa", "IR"))
