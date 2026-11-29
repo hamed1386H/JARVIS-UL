@@ -1884,15 +1884,39 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun importWhisperModel(uri: Uri) {
         status.text = "در حال وارد کردن مدل Whisper…"
         voiceExecutor.execute {
+            val temporary = java.io.File(whisperModelFile.parentFile, whisperModelFile.name + ".importing")
+            val backup = java.io.File(whisperModelFile.parentFile, whisperModelFile.name + ".backup")
+            var oldMoved = false
             try {
                 whisperModelFile.parentFile?.mkdirs()
-                contentResolver.openInputStream(uri)!!.use { input ->
-                    whisperModelFile.outputStream().buffered(1024 * 1024).use { output -> input.copyTo(output, 1024 * 1024) }
+                contentResolver.openInputStream(uri)?.use { input ->
+                    temporary.outputStream().buffered(1024 * 1024).use { output -> input.copyTo(output, 1024 * 1024) }
+                } ?: throw IllegalStateException("فایل انتخاب‌شده قابل خواندن نیست.")
+                require(temporary.isFile && temporary.length() > 15000000L) { "فایل انتخاب‌شده اندازه مدل Whisper را ندارد." }
+                if (backup.exists()) backup.delete()
+                if (whisperModelFile.exists()) {
+                    check(whisperModelFile.renameTo(backup)) { "پشتیبان‌گیری از مدل قبلی ناموفق بود؛ فایل قبلی حفظ شد." }
+                    oldMoved = true
                 }
-                require(whisperModelFile.length() > 15000000L) { "فایل انتخاب‌شده اندازه مدل Whisper را ندارد." }
-                whisper.load(whisperModelFile.absolutePath)
-                runOnUiThread { reply("مدل فارسی Whisper بارگذاری شد؛ تشخیص صدا داخل JARVIS انجام می‌شود.") }
-            } catch (e: Exception) { runOnUiThread { reply("وارد کردن مدل Whisper ناموفق بود: " + (e.message ?: "خطا")) }
+                check(temporary.renameTo(whisperModelFile)) { "ذخیره مدل جدید ناموفق بود." }
+                try {
+                    whisper.load(whisperModelFile.absolutePath)
+                } catch (loadError: Exception) {
+                    whisperModelFile.delete()
+                    if (oldMoved && backup.renameTo(whisperModelFile)) {
+                        try { whisper.load(whisperModelFile.absolutePath) } catch (_: Exception) {}
+                        oldMoved = false
+                    }
+                    throw loadError
+                }
+                if (backup.exists()) backup.delete()
+                runOnUiThread { reply("مدل Whisper بارگذاری شد؛ تشخیص گفتار آفلاین آماده است.") }
+            } catch (e: Exception) {
+                try { temporary.delete() } catch (_: Exception) {}
+                if (oldMoved && !whisperModelFile.exists()) {
+                    try { backup.renameTo(whisperModelFile) } catch (_: Exception) {}
+                }
+                runOnUiThread { reply("وارد کردن مدل Whisper ناموفق بود: " + (e.message ?: "خطا") + "؛ مدل قبلی تا حد امکان حفظ شد.") }
             }
         }
     }
@@ -3012,31 +3036,48 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun copyAndLoadLocalModel(uri: Uri) {
-        status.text = "در حال کپی مدل به حافظه برنامه…"
+        status.text = "در حال کپی و اعتبارسنجی مدل به حافظه برنامه…"
         executor.execute {
+            val temporaryFile = java.io.File(localModelFile.parentFile, "model.importing")
+            val backupFile = java.io.File(localModelFile.parentFile, localModelFile.name + ".backup")
+            var oldMoved = false
             try {
                 localModelFile.parentFile?.mkdirs()
-                val temporaryFile = java.io.File(localModelFile.parentFile, "model.importing")
                 val inputStream = requireNotNull(contentResolver.openInputStream(uri)) { "فایل انتخاب‌شده قابل خواندن نیست." }
                 inputStream.use { source ->
-                    temporaryFile.outputStream().buffered(1024 * 1024).use { target ->
-                        source.copyTo(target, 1024 * 1024)
-                    }
+                    temporaryFile.outputStream().buffered(1024 * 1024).use { target -> source.copyTo(target, 1024 * 1024) }
                 }
-                require(temporaryFile.length() in (100L * 1024L * 1024L)..1_800_000_000L) { "برای جلوگیری از کمبود حافظه، مدل GGUF باید حداکثر ۱٫۸ گیگابایت باشد؛ مدل پیشنهادی JARVIS حدود ۱٫۲۸ گیگابایت است." }
+                require(temporaryFile.length() in (100L * 1024L * 1024L)..1_800_000_000L) { "مدل GGUF باید بین ۱۰۰ مگابایت تا ۱٫۸ گیگابایت باشد." }
                 temporaryFile.inputStream().use { stream ->
                     val magic = ByteArray(4)
                     require(stream.read(magic) == 4 && String(magic, Charsets.US_ASCII) == "GGUF") { "فایل انتخاب‌شده فرمت GGUF ندارد." }
                 }
-                if (localModelFile.exists()) localModelFile.delete()
-                check(temporaryFile.renameTo(localModelFile)) { "ذخیره نهایی فایل مدل ناموفق بود." }
-                runOnUiThread { status.text = "فایل ذخیره شد؛ در حال بارگذاری موتور هوش مصنوعی…" }
-                check(LocalAiEngine.isNativeAvailable()) { "کتابخانه موتور llama.cpp در APK وجود ندارد. پروژه باید با NDK کامپایل شود." }
-                localAi.load(localModelFile.absolutePath, 2, 1024)
+                check(LocalAiEngine.isNativeAvailable()) { "کتابخانه موتور llama.cpp در APK وجود ندارد." }
+                if (backupFile.exists()) backupFile.delete()
+                if (localModelFile.exists()) {
+                    check(localModelFile.renameTo(backupFile)) { "پشتیبان‌گیری از مدل قبلی ناموفق بود؛ مدل قبلی حفظ شد." }
+                    oldMoved = true
+                }
+                check(temporaryFile.renameTo(localModelFile)) { "ذخیره نهایی مدل جدید ناموفق بود." }
+                try {
+                    localAi.load(localModelFile.absolutePath, 2, 1024)
+                } catch (loadError: Exception) {
+                    localModelFile.delete()
+                    if (oldMoved && backupFile.renameTo(localModelFile)) {
+                        try { localAi.load(localModelFile.absolutePath, 2, 1024) } catch (_: Exception) {}
+                        oldMoved = false
+                    }
+                    throw loadError
+                }
                 prefs.edit().putString("local_model_path", localModelFile.absolutePath).putBoolean("local_ai_enabled", true).apply()
-                runOnUiThread { reply("مدل محلی بارگذاری شد. اکنون می‌توانی بدون API با من گفتگو کنی.") }
+                if (backupFile.exists()) backupFile.delete()
+                runOnUiThread { reply("مدل GGUF جدید با موفقیت بارگذاری شد؛ مدل قبلی فقط پس از تأیید بارگذاری مدل جدید کنار گذاشته شد.") }
             } catch (e: Exception) {
-                runOnUiThread { reply("بارگذاری مدل ناموفق بود: ${e.message ?: "خطای ناشناخته"}") }
+                try { temporaryFile.delete() } catch (_: Exception) {}
+                if (oldMoved && !localModelFile.exists()) {
+                    try { backupFile.renameTo(localModelFile) } catch (_: Exception) {}
+                }
+                runOnUiThread { reply("بارگذاری مدل ناموفق بود: " + (e.message ?: "خطای ناشناخته") + "؛ مدل قبلی تا حد امکان حفظ شد.") }
             }
         }
     }
