@@ -271,7 +271,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             isVerticalScrollBarEnabled = true
             isScrollbarFadingEnabled = false
-            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
             isFocusable = true
             isFocusableInTouchMode = true
             addView(log, ScrollView.LayoutParams(
