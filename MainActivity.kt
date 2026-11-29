@@ -65,6 +65,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var selectedTtsEnginePackage = ""
     private var ttsFallbackAttempted = false
+    private val ttsTriedEnginePackages = mutableSetOf<String>()
     private val ttsInitTimeoutHandler = Handler(Looper.getMainLooper())
     private var ttsInitTimeoutRunnable: Runnable? = null
     private val ttsPlaybackWatchdogHandler = Handler(Looper.getMainLooper())
@@ -166,7 +167,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             ?: ttsServices.firstOrNull()
         val preferredTtsEngine = preferredService?.serviceInfo?.packageName
         selectedTtsEnginePackage = preferredTtsEngine.orEmpty()
-        if (selectedTtsEnginePackage.isNotBlank()) prefs.edit().putString("tts_engine_package", selectedTtsEnginePackage).apply()
+        if (selectedTtsEnginePackage.isNotBlank()) {
+            prefs.edit().putString("tts_engine_package", selectedTtsEnginePackage).apply()
+            ttsTriedEnginePackages.add(selectedTtsEnginePackage)
+        }
         tts = if (preferredTtsEngine.isNullOrBlank()) TextToSpeech(this, this)
             else TextToSpeech(this, this, preferredTtsEngine)
         scheduleTtsInitTimeout()
@@ -384,8 +388,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (lastSpeechText == requestedText && lastTtsEvent == "درخواست پخش ارسال شد") {
                 lastTtsError = "موتور گفتار تا ۸ ثانیه شروع پخش را گزارش نکرد."
                 pendingSpeech = requestedText
-                if (!ttsFallbackAttempted && selectedTtsEnginePackage.isNotBlank()) {
-                    fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال امتحان موتور پیش‌فرض گوشی…")
+                if (true) {
+                    fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
                 } else {
                     status.text = "موتور گفتار درخواست را پذیرفت اما پخش را شروع نکرد؛ گزارش سلامت را بررسی کن."
                     setJarvisMode(JarvisOrbView.Mode.IDLE)
@@ -398,6 +402,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun retryTtsInitialization() {
         ttsReady = false
         ttsFallbackAttempted = false
+        ttsTriedEnginePackages.clear()
+        if (selectedTtsEnginePackage.isNotBlank()) ttsTriedEnginePackages.add(selectedTtsEnginePackage)
         pendingSpeech = "سلام. صدای فارسی JARVIS آماده شد."
         cancelTtsInitTimeout()
         cancelTtsPlaybackWatchdog()
@@ -1474,6 +1480,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 selectedTtsEnginePackage = pkg
                 ttsFallbackAttempted = false
+                ttsTriedEnginePackages.clear()
+                ttsTriedEnginePackages.add(pkg)
                 prefs.edit().putString("tts_engine_package", pkg).apply()
                 ttsReady = false
                 try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
@@ -2442,7 +2450,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             lastTtsError = "TextToSpeech.speak returned ERROR"
             if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
             pendingSpeech = lastSpeechText
-            fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال تلاش با موتور پیش‌فرض گوشی…")
+            fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
         } else {
             scheduleTtsPlaybackWatchdog()
             if (liveModeActive && activityVisible) scheduleLiveRestart()
@@ -2478,26 +2486,41 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun fallbackToDefaultTts(reason: String) {
         cancelTtsPlaybackWatchdog()
-        if (ttsFallbackAttempted || selectedTtsEnginePackage.isBlank()) {
-            ttsReady = false
-            status.text = reason
+        cancelTtsInitTimeout()
+        val services = try {
+            packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.MATCH_ALL)
+        } catch (_: Exception) { emptyList() }
+        fun engineText(info: android.content.pm.ServiceInfo): String =
+            (info.packageName + " " + info.loadLabel(packageManager).toString()).lowercase(Locale.ROOT)
+        val ordered = services.distinctBy { it.serviceInfo.packageName }.sortedBy { info ->
+            val text = engineText(info.serviceInfo)
+            when {
+                text.contains("avacore") || text.contains("ava core") || text.contains("آوا کور") -> 0
+                text.contains("xiaomi") || text.contains("miui") || text.contains("mibrain") -> 1
+                info.serviceInfo.packageName == "com.google.android.tts" -> 2
+                else -> 3
+            }
+        }
+        val next = ordered.firstOrNull { it.serviceInfo.packageName !in ttsTriedEnginePackages }
+        ttsReady = false
+        if (next == null) {
+            status.text = "$reason هیچ موتور گفتار نصب‌شدهٔ دیگری برای امتحان باقی نمانده؛ صدای فارسی را در تنظیمات موتور اندروید نصب یا فعال کن."
             setJarvisMode(JarvisOrbView.Mode.IDLE)
             return
         }
-        cancelTtsInitTimeout()
+        val nextPackage = next.serviceInfo.packageName
+        ttsTriedEnginePackages.add(nextPackage)
         ttsFallbackAttempted = true
-        val failedEngine = selectedTtsEnginePackage
-        selectedTtsEnginePackage = ""
-        prefs.edit().remove("tts_engine_package").apply()
-        ttsReady = false
-        status.text = "موتور صدای انتخاب‌شده فارسی را آماده نکرد؛ در حال امتحان موتور پیش‌فرض گوشی…"
+        selectedTtsEnginePackage = nextPackage
+        prefs.edit().putString("tts_engine_package", nextPackage).apply()
+        status.text = "$reason در حال امتحان موتور بعدی: ${next.serviceInfo.loadLabel(packageManager)}…"
         try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
         try {
-            tts = TextToSpeech(this, this)
+            tts = TextToSpeech(this, this, nextPackage)
             scheduleTtsInitTimeout()
-        } catch (_: Exception) {
-            status.text = "راه‌اندازی صدای فارسی ناموفق بود؛ موتور " + failedEngine + " را در تنظیمات گفتار بررسی کن."
-            setJarvisMode(JarvisOrbView.Mode.IDLE)
+        } catch (e: Exception) {
+            lastTtsError = "TTS engine $nextPackage: ${e.message ?: "initialization failed"}"
+            fallbackToDefaultTts("راه‌اندازی موتور بعدی ناموفق بود؛")
         }
     }
 
@@ -2544,8 +2567,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     runOnUiThread {
                         if (::orbView.isInitialized) { orbView.setAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
                         pendingSpeech = lastSpeechText
-                        if (!ttsFallbackAttempted && selectedTtsEnginePackage.isNotBlank()) {
-                            fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال تغییر موتور…")
+                        if (true) {
+                            fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای دیگر…")
                         } else {
                             status.text = "موتور گفتار نتوانست صدا را پخش کند؛ گزارش سلامت را بررسی کن."
                         }
