@@ -1,0 +1,61 @@
+name: JARVIS HUMAN TESTER
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Direct HTTPS download URL for the APK"
+        required: true
+        type: string
+      app_label:
+        description: "Test label"
+        required: false
+        default: "JARVIS"
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  android-ui-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout tester
+        uses: actions/checkout@v4
+      - name: Download APK
+        env:
+          APK_URL: ${{ inputs.apk_url }}
+        run: |
+          mkdir -p test-results
+          curl --fail --location --retry 3 --connect-timeout 20 "$APK_URL" -o app-under-test.apk
+          test "$(head -c 2 app-under-test.apk)" = "PK"
+          echo "APK downloaded: $(du -h app-under-test.apk | cut -f1)"
+      - name: Start Android emulator and run Appium tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            adb wait-for-device
+            adb shell settings put system font_scale 1.0
+            npm install --global appium
+            appium driver install uiautomator2
+            appium --address 127.0.0.1 --port 4723 > test-results/appium-server.log 2>&1 &
+            for i in $(seq 1 40); do
+              curl -fsS http://127.0.0.1:4723/status >/dev/null && break
+              sleep 3
+            done
+            python3 -m pip install -r human-tester/requirements.txt
+            APK_PATH="$GITHUB_WORKSPACE/app-under-test.apk" python3 human-tester/test_app.py
+      - name: Upload screenshots and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-human-test-results
+          path: |
+            test-results/
+            app-under-test.apk
+          retention-days: 14
