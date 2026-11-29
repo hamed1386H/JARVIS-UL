@@ -3578,7 +3578,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             ttsReady = result >= TextToSpeech.LANG_AVAILABLE
             if (!ttsReady && selectedTtsMode() == "device" && tryFallbackTtsEngine()) return
             if (!ttsReady) {
-                status.text = if (cloudTts.isConfigured()) "صدای فارسی آنلاین آماده استفاده است." else "صدای فارسی نصب نیست؛ در تنظیمات JARVIS صدای آنلاین را فعال کن."
+                status.text = when (selectedTtsMode()) {
+                    "avacore" -> "موتور آواکور انتخاب شده، اما صدای فارسی آن آماده نیست؛ موتور دیگری خودکار جایگزین نمی‌شود."
+                    "api" -> if (cloudTts.isConfigured()) "صدای فارسی API آماده استفاده است." else "کلید API صدای فارسی تنظیم نشده است."
+                    else -> "صدای فارسی موتور گوشی آماده نیست؛ تنظیمات موتور گفتار را بررسی کن."
+                }
             } else {
                 val engineLabel = when {
                     selectedTtsEnginePackage.contains("xiaomi", true) ||
@@ -3594,8 +3598,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } else {
             if (selectedTtsMode() == "device" && tryFallbackTtsEngine()) return
             ttsReady = false
-            status.text = if (cloudTts.isConfigured()) "صدای فارسی آنلاین آماده استفاده است." else "موتور تبدیل متن به گفتار گوشی راه‌اندازی نشد؛ صدای فارسی آنلاین را در تنظیمات فعال کن."
-            if (cloudTts.isConfigured()) pendingSpeech?.let { queued -> pendingSpeech = null; speak(queued) }
+            status.text = when (selectedTtsMode()) {
+                "avacore" -> "راه‌اندازی موتور آواکور ناموفق بود؛ انتخاب حفظ شد و جایگزینی خودکار انجام نشد."
+                "api" -> if (cloudTts.isConfigured()) "صدای فارسی API آماده استفاده است." else "کلید API صدای فارسی تنظیم نشده است."
+                else -> "موتور تبدیل متن به گفتار گوشی راه‌اندازی نشد؛ تنظیمات گفتار را بررسی کن."
+            }
+            if (selectedTtsMode() == "api" && cloudTts.isConfigured()) pendingSpeech?.let { queued -> pendingSpeech = null; speak(queued) }
         }
     }
 
