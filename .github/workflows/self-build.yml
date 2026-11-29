@@ -1,8 +1,8 @@
-name: JARVIS full self-build 1.8.2
+name: JARVIS full self-build 1.8.4
 
 on:
   push:
-    branches: [ 'feature/self-build-1.8.1', 'fix/1.8.2-command-routing-chat-scroll', 'fix/1.8.3-chat-text-input' ]
+    branches: [ 'feature/self-build-1.8.1', 'fix/1.8.4-command-routing-chat-scroll', 'fix/1.8.3-chat-text-input', 'fix/1.8.4-chat-ime-focus' ]
     paths: [ '.github/workflows/self-build.yml', 'MainActivity.kt' ]
   workflow_dispatch:
     inputs:
@@ -90,7 +90,7 @@ jobs:
           test -s "$ROOT/app/src/main/cpp/jarvis_llama.cpp"
           echo "Full app source tree reconstructed."
 
-      - name: Set release version 1.8.3
+      - name: Set release version 1.8.4
         shell: bash
         run: |
           python3 - "$RUNNER_TEMP/jarvis-clean-room/app/build.gradle" <<'PY'
@@ -98,8 +98,8 @@ jobs:
           from pathlib import Path
           p = Path(sys.argv[1])
           s = p.read_text()
-          s, a = re.subn(r'versionCode\s+\d+', 'versionCode 183', s, count=1)
-          s, b = re.subn(r"versionName\s+['\"][^'\"]+['\"]", "versionName '1.8.3'", s, count=1)
+          s, a = re.subn(r'versionCode\s+\d+', 'versionCode 184', s, count=1)
+          s, b = re.subn(r"versionName\s+['\"][^'\"]+['\"]", "versionName '1.8.4'", s, count=1)
           if a != 1 or b != 1:
             raise SystemExit('Could not set versionCode/versionName')
           p.write_text(s)
@@ -237,10 +237,10 @@ jobs:
           EXPECTED="1aa67f659f2316427f50c4226b72c94e7c0f096463020cb3e65caa827a836d48"
           test "$ACTUAL" = "$EXPECTED" || { echo "Signing certificate mismatch; refusing to upload APK."; exit 1; }
 
-      - name: Upload signed installable JARVIS 1.8.2 APK
+      - name: Upload signed installable JARVIS 1.8.4 APK
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-1.8.2-UPDATE
+          name: JARVIS-1.8.4-UPDATE
           path: |
             ${{ runner.temp }}/jarvis-clean-room/app/build/outputs/apk/release/app-release.apk
             ${{ runner.temp }}/jarvis-clean-room/app/build/outputs/apk/debug/app-debug.apk
