@@ -266,10 +266,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
         chatScroll = ScrollView(this).apply {
-            isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = true
-            addView(log); setBackgroundColor(Color.TRANSPARENT)
+            isFillViewport = false
+            isSmoothScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            isVerticalScrollBarEnabled = true
+            isScrollbarFadingEnabled = false
+            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+            isFocusable = true
+            isFocusableInTouchMode = true
+            addView(log, ScrollView.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ))
+            // Keep vertical swipe gestures owned by the chat history.
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN,
+                    android.view.MotionEvent.ACTION_MOVE -> view.parent?.requestDisallowInterceptTouchEvent(true)
+                    android.view.MotionEvent.ACTION_UP,
+                    android.view.MotionEvent.ACTION_CANCEL -> view.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
+            setBackgroundColor(Color.TRANSPARENT)
         }
-        chatShell.addView(chatScroll, LinearLayout.LayoutParams(-1, dp(142)))
+        chatShell.addView(chatScroll, LinearLayout.LayoutParams(-1, dp(190)))
         root.addView(chatShell, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
         composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -1908,8 +1929,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             q.contains("ادامه") || q.contains("مکث") || q.contains("pause") || q.contains("next"))
     }
 
+    // Route self-build requests before generic settings/app commands. Long prompts often
+    // contain the word "تنظیمات"; they must never fall through to ACTION_SETTINGS.
+    private fun isSelfBuildRequest(q: String): Boolean {
+        val markers = listOf(
+            "خودساز", "خودسازی", "خودترمیم", "خود ترمیم", "خودت رو بساز",
+            "خودت را بساز", "خودتو بساز", "خودت رو ارتقا", "خودت را ارتقا",
+            "کدهای خودت", "سورس خودت", "برنامه نویسی خودت", "برنامه‌نویسی خودت",
+            "خودت رو بررسی", "خودت را بررسی", "از صفر بساز", "از اول بساز",
+            "بازسازی پروژه", "ساخت کامل پروژه", "self build", "self-build",
+            "self repair", "self-repair"
+        )
+        return markers.any { q.contains(normalize(it)) }
+    }
+
     private fun handleCommand(raw: String) {
         val q = normalize(raw).trim()
+        if (isSelfBuildRequest(q)) {
+            showSelfRepairConsole()
+            return
+        }
         if (q == "جارویس" || q == "هی جارویس" || q == "سلام جارویس" ||
             q == "جارویس بیدار شو" || q == "جارویس گوش کن") {
             reply("در خدمتم")
