@@ -3377,8 +3377,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // Re-assert Persian immediately before every utterance. Some OEM TTS engines
         // silently switch back to their default (often English) after an earlier request.
         val faResult = try {
-            val exact = tts.setLanguage(Locale.forLanguageTag("fa-IR"))
-            if (exact < TextToSpeech.LANG_AVAILABLE) tts.setLanguage(Locale("fa")) else exact
+            if (selectedTtsMode() == "avacore") {
+                val avaVoice = tts.voices?.firstOrNull { it.name == "fa-ir-ava-goftari" }
+                if (avaVoice != null) tts.setVoice(avaVoice) else TextToSpeech.LANG_NOT_SUPPORTED
+            } else {
+                val exact = tts.setLanguage(Locale.forLanguageTag("fa-IR"))
+                if (exact < TextToSpeech.LANG_AVAILABLE) tts.setLanguage(Locale("fa")) else exact
+            }
         } catch (_: Exception) { TextToSpeech.LANG_NOT_SUPPORTED }
         if (faResult < TextToSpeech.LANG_AVAILABLE) {
             if (cloudTts.isConfigured()) speakCloud(spokenMessage)
