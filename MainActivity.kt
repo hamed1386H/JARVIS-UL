@@ -1336,7 +1336,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.MIME_TYPE)
                 val songs = mutableListOf<Triple<Long, String, String>>()
                 contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection,
-                    MediaStore.Audio.Media.IS_MUSIC + "!=0", null, MediaStore.Audio.Media.DATE_ADDED + " DESC")?.use { cursor ->
+                    null, null, MediaStore.Audio.Media.DATE_ADDED + " DESC")?.use { cursor ->
                     val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
                     val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
                     val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
@@ -1369,7 +1369,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun isMusicPlayRequest(q: String): Boolean {
-        val hasMusic = q.contains("آهنگ") || q.contains("موزیک") || q.contains("موسیقی")
+        val hasMusic = q.contains("آهنگ") || q.contains("اهنگ") || q.contains("موزیک") || q.contains("موسیقی")
         val hasPlay = q.contains("بذار") || q.contains("بزار") || q.contains("پخش") || q.contains("اجرا") || q.contains("پلی") || q.contains("play")
         return hasMusic && hasPlay && !q.contains("بعدی") && !q.contains("قبلی")
     }
