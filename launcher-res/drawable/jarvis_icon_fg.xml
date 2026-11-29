@@ -3,13 +3,32 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#07101F" android:pathData="M54,5 L94,28 L94,76 L54,103 L14,76 L14,28 Z" />
-    <path android:fillColor="#102B49" android:strokeColor="#42DDF8" android:strokeWidth="2.2" android:pathData="M54,12 L87,31 L87,70 L54,94 L21,70 L21,31 Z" />
-    <path android:fillColor="#163B61" android:strokeColor="#9AF3FF" android:strokeWidth="1.2" android:pathData="M54,23 L76,36 L76,64 L54,81 L32,64 L32,36 Z" />
-    <path android:fillColor="#071526" android:strokeColor="#4DE5FF" android:strokeWidth="2.5" android:pathData="M54,30 L70,41 L65,62 L54,73 L43,62 L38,41 Z" />
-    <path android:fillColor="#35D8F5" android:pathData="M54,36 L64,45 L60,58 L54,65 L48,58 L44,45 Z" />
-    <path android:fillColor="#E8FCFF" android:pathData="M54,43 L60,49 L54,57 L48,49 Z" />
-    <path android:fillColor="#A7F4FF" android:pathData="M54,5 L56,17 L52,17 Z" />
-    <path android:fillColor="#A7F4FF" android:pathData="M94,52 L82,54 L82,50 Z" />
-    <path android:fillColor="#A7F4FF" android:pathData="M14,52 L26,50 L26,54 Z" />
+
+    <!-- Antenna -->
+    <path android:fillColor="#9DEEFF" android:pathData="M52,12 L56,12 L56,24 L52,24 Z"/>
+    <path android:fillColor="#62E6FF" android:pathData="M54,5 C58,5 61,8 61,12 C61,16 58,19 54,19 C50,19 47,16 47,12 C47,8 50,5 54,5 Z"/>
+
+    <!-- Side audio pods -->
+    <path android:fillColor="#6D62D8" android:strokeColor="#B6B4FF" android:strokeWidth="1.5" android:pathData="M13,42 C13,36 17,32 23,32 L30,32 L30,73 L23,73 C17,73 13,69 13,63 Z"/>
+    <path android:fillColor="#6D62D8" android:strokeColor="#B6B4FF" android:strokeWidth="1.5" android:pathData="M95,42 C95,36 91,32 85,32 L78,32 L78,73 L85,73 C91,73 95,69 95,63 Z"/>
+    <path android:fillColor="#52DDF8" android:pathData="M19,44 C19,40 22,38 25,38 L28,38 L28,67 L25,67 C22,67 19,65 19,61 Z"/>
+    <path android:fillColor="#52DDF8" android:pathData="M89,44 C89,40 86,38 83,38 L80,38 L80,67 L83,67 C86,67 89,65 89,61 Z"/>
+
+    <!-- Robot head -->
+    <path android:fillColor="#E7E8FF" android:strokeColor="#AFA9FF" android:strokeWidth="2" android:pathData="M28,25 C28,19 33,15 39,15 L69,15 C75,15 80,19 80,25 L85,61 C86,76 76,87 61,89 L47,89 C32,87 22,76 23,61 Z"/>
+    <path android:fillColor="#B6B0F5" android:pathData="M31,25 C31,21 35,18 40,18 L68,18 C73,18 77,21 77,25 L80,39 C66,34 42,34 28,39 Z"/>
+
+    <!-- Dark glass face -->
+    <path android:fillColor="#11152F" android:strokeColor="#756EF0" android:strokeWidth="1.5" android:pathData="M29,42 C29,37 33,34 38,34 L70,34 C75,34 79,37 79,42 L81,61 C82,70 75,77 66,77 L42,77 C33,77 26,70 27,61 Z"/>
+
+    <!-- Eyes -->
+    <path android:fillColor="#65E8FF" android:pathData="M39,49 C39,46 41,44 44,44 C47,44 49,46 49,49 L49,58 C49,61 47,63 44,63 C41,63 39,61 39,58 Z"/>
+    <path android:fillColor="#65E8FF" android:pathData="M59,49 C59,46 61,44 64,44 C67,44 69,46 69,49 L69,58 C69,61 67,63 64,63 C61,63 59,61 59,58 Z"/>
+
+    <!-- Mouth -->
+    <path android:fillColor="#B7F7FF" android:pathData="M45,68 C45,66 47,65 49,65 L59,65 C61,65 63,66 63,68 C63,70 61,71 59,71 L49,71 C47,71 45,70 45,68 Z"/>
+
+    <!-- Neck and chest -->
+    <path android:fillColor="#7770D9" android:pathData="M45,85 L63,85 L65,94 C65,98 61,101 54,101 C47,101 43,98 43,94 Z"/>
+    <path android:fillColor="#4EDCF6" android:pathData="M49,91 L59,91 L59,95 L49,95 Z"/>
 </vector>
