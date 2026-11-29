@@ -172,7 +172,7 @@ class JarvisAgentCore(context: Context) {
     fun buildLocalPrompt(userText: String, history: JSONArray): String {
         val prompt = StringBuilder()
         prompt.append("<|im_start|>system\n/no_think\n")
-            .append(assistantSystemInstruction).append("\\n<|im_end|>\\n")
+            .append(assistantSystemInstruction).append("\n<|im_end|>\n")
         val first = (history.length() - 8).coerceAtLeast(0)
         for (i in first until history.length()) {
             val item = history.optJSONObject(i) ?: continue
