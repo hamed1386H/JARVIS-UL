@@ -1102,6 +1102,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         wakeWasRunningBeforeVoiceSession = isWakeServiceRunning()
         if (wakeWasRunningBeforeVoiceSession) stopService(Intent(this, WakeWordService::class.java))
         voiceSessionActive = true
+        liveRecognitionFailures = 0
+        lastSpeechError = ""
+        liveRetryTask?.let { speechWatchdog.removeCallbacks(it) }; liveRetryTask = null
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -1200,6 +1203,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onEndOfSpeech() {
                     runOnUiThread {
                         if (androidRecognitionActive) {
+                            liveTimeoutTask?.let { speechWatchdog.removeCallbacks(it) }
                             setJarvisMode(JarvisOrbView.Mode.THINKING)
                             status.text = if (voiceSessionActive) "" else "در حال تبدیل گفتار فارسی به متن…"
                         }
@@ -1210,19 +1214,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         if (!androidRecognitionActive || isFinishing) return@runOnUiThread
                         androidRecognitionActive = false
                         androidRecognitionStartedAtMs = 0L
+                        liveTimeoutTask?.let { speechWatchdog.removeCallbacks(it) }
                         destroySpeechRecognizer()
+                        val reason = when (error) {
+                            SpeechRecognizer.ERROR_NETWORK -> "خطای شبکه"
+                            SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "پایان مهلت اینترنت"
+                            SpeechRecognizer.ERROR_NO_MATCH -> "گفتار تشخیص داده نشد"
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایی دریافت نشد"
+                            SpeechRecognizer.ERROR_AUDIO -> "خطای میکروفون"
+                            SpeechRecognizer.ERROR_CLIENT -> "خطای موتور گفتار"
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "موتور گفتار مشغول است"
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون کافی نیست"
+                            else -> "خطای شماره $error"
+                        }
+                        lastSpeechError = "$reason (کد $error)"
+                        recordJarvisError("android_speech_error", IllegalStateException(lastSpeechError))
+                        voiceOrb?.setAudioLevel(0f)
                         if (voiceSessionActive) {
-                            // In live conversation, recover the Android recognizer directly.
-                            // Do not fall into the one-shot Whisper download flow after the first utterance.
-                            voiceOrb?.setAudioLevel(0f)
-                            setJarvisMode(JarvisOrbView.Mode.IDLE)
-                            speechWatchdog.postDelayed({
-                                if (voiceSessionActive && activityVisible && !isFinishing &&
-                                    !androidRecognitionActive && !voiceCaptureActive.get()) beginListening()
-                            }, 850L)
+                            setJarvisMode(JarvisOrbView.Mode.LISTENING)
+                            status.text = "اتصال گفتار ناپایدار شد؛ در حال اتصال مجدد…"
+                            scheduleLiveRecognitionRetry((700L * (1 shl liveRecognitionFailures.coerceAtMost(3))).coerceAtMost(5000L))
                         } else {
-                            status.text = "سرویس گفتار اندروید پاسخ نداد؛ تشخیص آفلاین را امتحان می‌کنم…"
-                            startWhisperFallback()
+                            setJarvisMode(JarvisOrbView.Mode.IDLE)
+                            status.text = "تشخیص گفتار ناموفق بود: $reason. اینترنت و موتور فارسی اندروید را بررسی کن."
                         }
                     }
                 }
@@ -1233,7 +1247,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             ?.firstOrNull()?.trim().orEmpty()
                         androidRecognitionActive = false
                         destroySpeechRecognizer()
+                        liveTimeoutTask?.let { speechWatchdog.removeCallbacks(it) }
                         if (text.length >= 2) {
+                            liveRecognitionFailures = 0
+                            lastSpeechError = ""
                             if (::orbView.isInitialized) orbView.setAudioLevel(0f)
                             if (!voiceSessionActive) {
                                 addLog("شما", text)
@@ -1242,15 +1259,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             handleCommand(text)
                             if (voiceSessionActive) resumeVoiceAfterCommand()
                         } else {
-                            if (voiceSessionActive) {
+                            lastSpeechError = "موتور گفتار نتیجه متنی برنگرداند."
+                            recordJarvisError("android_speech_empty_result", IllegalStateException(lastSpeechError))
+                            if (voiceSessionActive) scheduleLiveRecognitionRetry(500L)
+                            else {
                                 setJarvisMode(JarvisOrbView.Mode.IDLE)
-                                speechWatchdog.postDelayed({
-                                    if (voiceSessionActive && activityVisible && !isFinishing &&
-                                        !androidRecognitionActive && !voiceCaptureActive.get()) beginListening()
-                                }, 700L)
-                            } else {
-                                status.text = "متنی از گفتار دریافت نشد؛ تشخیص آفلاین را امتحان می‌کنم…"
-                                startWhisperFallback()
+                                status.text = "متنی دریافت نشد؛ دوباره تلاش کن."
                             }
                         }
                     }
@@ -1270,11 +1284,39 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             }
             recognizer.startListening(intent)
+            liveTimeoutTask?.let { speechWatchdog.removeCallbacks(it) }
+            val timeout = Runnable {
+                if (voiceSessionActive && androidRecognitionActive && activityVisible && !isFinishing) {
+                    androidRecognitionActive = false
+                    recordJarvisError("speech_no_callback_timeout", IllegalStateException("No callback from Android speech provider"))
+                    destroySpeechRecognizer()
+                    lastSpeechError = "موتور گفتار پاسخ نداد."
+                    scheduleLiveRecognitionRetry(900L)
+                }
+            }
+            liveTimeoutTask = timeout
+            speechWatchdog.postDelayed(timeout, 30000L)
         } catch (e: Exception) {
             androidRecognitionActive = false
             destroySpeechRecognizer()
-            startWhisperFallback()
+            lastSpeechError = e.message ?: e.javaClass.simpleName
+            recordJarvisError("android_speech_start", e)
+            if (voiceSessionActive) scheduleLiveRecognitionRetry(1500L)
+            else { setJarvisMode(JarvisOrbView.Mode.IDLE); status.text = "شروع موتور گفتار ناموفق بود: $lastSpeechError" }
         }
+    }
+
+    private fun scheduleLiveRecognitionRetry(delayMs: Long) {
+        if (!voiceSessionActive || !activityVisible || isFinishing) return
+        liveRetryTask?.let { speechWatchdog.removeCallbacks(it) }
+        liveRecognitionFailures = (liveRecognitionFailures + 1).coerceAtMost(5)
+        val task = Runnable {
+            liveRetryTask = null
+            if (voiceSessionActive && activityVisible && !isFinishing &&
+                !androidRecognitionActive && !voiceCaptureActive.get() && !isJarvisSpeaking()) beginListening()
+        }
+        liveRetryTask = task
+        speechWatchdog.postDelayed(task, delayMs.coerceIn(400L, 6000L))
     }
 
     private fun destroySpeechRecognizer() {
@@ -1282,6 +1324,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
         androidRecognitionActive = false
         androidRecognitionStartedAtMs = 0L
+        liveTimeoutTask?.let { speechWatchdog.removeCallbacks(it) }
+        liveTimeoutTask = null
         speechRecognizer = null
         if (::orbView.isInitialized) orbView.setAudioLevel(0f)
     }
