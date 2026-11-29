@@ -1,0 +1,61 @@
+name: Test latest JARVIS 1.8.4 APK
+on:
+  push:
+    paths:
+      - ".github/workflows/test-latest-jarvis.yml"
+      - "human-tester/test_safe.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  emulator-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout tester
+        uses: actions/checkout@v4
+      - name: Download JARVIS 1.8.4 build artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p test-results artifact
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15317917595/zip" \
+            -o artifact/jarvis-1.8.4.zip
+          unzip -o artifact/jarvis-1.8.4.zip -d artifact/unpacked
+          cp artifact/unpacked/release/app-release.apk app-under-test.apk
+          test "$(head -c 2 app-under-test.apk)" = "PK"
+          sha256sum app-under-test.apk | tee test-results/apk-sha256.txt
+      - name: Start emulator and run safe UI test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            adb wait-for-device
+            adb shell settings put system font_scale 1.0
+            npm install --global appium
+            appium driver install uiautomator2
+            appium --address 127.0.0.1 --port 4723 > test-results/appium-server.log 2>&1 &
+            for i in $(seq 1 40); do
+              curl -fsS http://127.0.0.1:4723/status >/dev/null && break
+              sleep 3
+            done
+            python3 -m pip install -r human-tester/requirements.txt
+            APK_PATH="$GITHUB_WORKSPACE/app-under-test.apk" python3 human-tester/test_safe.py
+      - name: Upload emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-1.8.4-emulator-test
+          path: |
+            test-results/
+            app-under-test.apk
+          retention-days: 14
