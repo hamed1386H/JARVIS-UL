@@ -1356,8 +1356,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     try {
-                        startActivity(Intent.createChooser(viewIntent, "پخش آهنگ با برنامه موسیقی"))
-                        reply("آهنگ «" + song.second + "» را به برنامه موسیقی فرستادم.")
+                        startActivity(viewIntent)
+                        val message = "آهنگ «" + song.second + "» در برنامه موسیقی باز شد."
+                        status.text = message
+                        addLog("JARVIS", message)
                     } catch (_: Exception) { reply("برنامه موسیقی سازگار پیدا نشد یا نتوانستم آهنگ را باز کنم.") }
                 }
             } catch (e: Exception) {
