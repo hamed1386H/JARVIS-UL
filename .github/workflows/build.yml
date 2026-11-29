@@ -86,9 +86,14 @@ jobs:
           new_group = '"هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین", "اتصال GitHub"),'
           old_actions = 'arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }),'
           new_actions = 'arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),'
-          if old_group not in m or old_actions not in m:
-              raise SystemExit('Could not safely insert GitHub settings entry; source layout changed.')
-          m = m.replace(old_group, new_group, 1).replace(old_actions, new_actions, 1)
+          if '"اتصال GitHub"' not in m:
+              if old_group not in m:
+                  raise SystemExit('Could not safely insert GitHub settings entry; source layout changed.')
+              m = m.replace(old_group, new_group, 1)
+          if 'JarvisGitHubSettings(this).show()' not in m:
+              if old_actions not in m:
+                  raise SystemExit('Could not safely insert GitHub settings action; source layout changed.')
+              m = m.replace(old_actions, new_actions, 1)
           main.write_text(m)
           PY
 
