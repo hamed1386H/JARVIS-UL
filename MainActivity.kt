@@ -2442,8 +2442,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
                 override fun onError(utteranceId: String?, errorCode: Int) {
-                    lastTtsError = "TTS error code: $errorCode"
                     onError(utteranceId)
+                    lastTtsError = "TTS error code: $errorCode"
                 }
                 override fun onAudioAvailable(utteranceId: String?, audio: ByteArray?) {
                     if (audio == null || audio.size < 2) return
