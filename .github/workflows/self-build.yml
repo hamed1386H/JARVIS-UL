@@ -3,7 +3,7 @@ name: JARVIS full self-build 1.8.2
 on:
   push:
     branches: [ 'feature/self-build-1.8.1', 'fix/1.8.2-command-routing-chat-scroll' ]
-    paths: [ '.github/workflows/self-build.yml' ]
+    paths: [ '.github/workflows/self-build.yml', 'MainActivity.kt' ]
   workflow_dispatch:
     inputs:
       rebuild_reason:
