@@ -95,6 +95,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val agentCore by lazy { JarvisAgentCore(this) }
     private val selfRepair by lazy { SelfRepairEngine(this) }
     private val updateManager by lazy { JarvisUpdateManager(this) }
+    private val selfBuildUpdateHandler = Handler(Looper.getMainLooper())
+    private var selfBuildUpdatePoll: Runnable? = null
+    private var selfBuildUpdatePollCount = 0
     @Volatile private var pendingSelfRepairPatch: SelfRepairEngine.ProposedPatch? = null
     private val whisper = WhisperEngine()
     private val requestWhisperModel = 106
@@ -661,7 +664,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 selfRepair.startBuild(repairBranch)
                 runOnUiThread {
-                    if (!isFinishing) addSelfRepairChatStage("ساخت APK نسخه 1.8.4 برای شاخه $repairBranch به GitHub Actions سپرده شد. نتیجه از بخش Actions قابل پیگیری است.")
+                    if (!isFinishing) {
+                        beginSelfBuildUpdateWatch()
+                        addSelfRepairChatStage("ساخت APK نسخه 1.8.4 برای شاخه $repairBranch به GitHub Actions سپرده شد. JARVIS هر ۶۰ ثانیه انتشار نسخه جدید را بررسی می‌کند و پس از موفقیت، APK را خودکار دانلود خواهد کرد.")
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -671,10 +677,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun beginSelfBuildUpdateWatch() {
+        stopSelfBuildUpdateWatch()
+        selfBuildUpdatePollCount = 0
+        val poll = object : Runnable {
+            override fun run() {
+                if (isFinishing || selfBuildUpdatePollCount >= 90) {
+                    stopSelfBuildUpdateWatch()
+                    return
+                }
+                selfBuildUpdatePollCount++
+                checkForJarvisUpdate(silent = true)
+                selfBuildUpdateHandler.postDelayed(this, 60000L)
+            }
+        }
+        selfBuildUpdatePoll = poll
+        selfBuildUpdateHandler.postDelayed(poll, 60000L)
+    }
+
+    private fun stopSelfBuildUpdateWatch() {
+        selfBuildUpdatePoll?.let { selfBuildUpdateHandler.removeCallbacks(it) }
+        selfBuildUpdatePoll = null
+    }
     private fun checkForJarvisUpdate(silent: Boolean) {
         updateManager.checkAndDownload(
             onStatus = { message -> runOnUiThread { if (!isFinishing && !silent) addSelfRepairChatStage(message) } },
-            onReady = { runOnUiThread { if (!isFinishing) addSelfRepairChatStage("آپدیت جدید JARVIS دانلود و بررسی شد. برای نصب، در همین چت بنویس «نصب آپدیت».") } },
+            onReady = { runOnUiThread { if (!isFinishing) { stopSelfBuildUpdateWatch(); addSelfRepairChatStage("آپدیت جدید JARVIS دانلود و بررسی شد. برای نصب، در همین چت بنویس «نصب آپدیت».") } } },
             onNoUpdate = { runOnUiThread { if (!isFinishing && !silent) addSelfRepairChatStage("نسخه جدیدی پیدا نشد؛ JARVIS به‌روز است.") } },
             onError = { message -> runOnUiThread { if (!isFinishing && !silent) addSelfRepairChatStage("بررسی آپدیت انجام نشد: $message") } }
         )
@@ -2920,6 +2948,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        stopSelfBuildUpdateWatch()
         cancelTtsInitTimeout()
         cancelTtsPlaybackWatchdog()
         if (modelReceiverRegistered) {
