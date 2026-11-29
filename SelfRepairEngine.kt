@@ -44,7 +44,8 @@ class SelfRepairEngine(context: Context) {
     fun inspectSource(): RepositorySnapshot {
         val repo = repository()
         val branch = baseBranch
-        val tree = request("GET", "https://api.github.com/repos/$repo/git/trees/$branch?recursive=1", null)
+        val encodedBranch = java.net.URLEncoder.encode(branch, "UTF-8")
+        val tree = request("GET", "https://api.github.com/repos/$repo/git/trees/$encodedBranch?recursive=1", null)
         check(!tree.optBoolean("truncated", false)) { "فهرست سورس ناقص برگشت؛ بررسی کامل انجام نشد." }
         val entries = tree.optJSONArray("tree") ?: JSONArray()
         val files = mutableListOf<SourceFile>()
@@ -72,7 +73,8 @@ class SelfRepairEngine(context: Context) {
     fun createRepairBranch(branch: String): String {
         require(branch.matches(Regex("jarvis-repair-[0-9]{8}-[0-9]{6}"))) { "نام شاخه مجاز نیست." }
         val repo = repository()
-        val ref = request("GET", "https://api.github.com/repos/$repo/git/ref/heads/$baseBranch", null)
+        val encodedBase = java.net.URLEncoder.encode(baseBranch, "UTF-8")
+        val ref = request("GET", "https://api.github.com/repos/$repo/git/ref/heads/$encodedBase", null)
         val sha = ref.optJSONObject("object")?.optString("sha").orEmpty()
         check(sha.isNotBlank()) { "نسخه پایه مخزن پیدا نشد." }
         request("POST", "https://api.github.com/repos/$repo/git/refs",
