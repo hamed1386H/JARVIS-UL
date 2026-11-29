@@ -11,8 +11,8 @@ android {
         applicationId 'com.chtai.assistant'
         minSdk 26
         targetSdk 35
-        versionCode 38
-        versionName '1.6.5'
+        versionCode 39
+        versionName '1.6.6'
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild { cmake { cppFlags '-std=c++17 -O3' } }
     }
