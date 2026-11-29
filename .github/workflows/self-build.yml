@@ -2,7 +2,7 @@ name: JARVIS full self-build 1.8.2
 
 on:
   push:
-    branches: [ 'feature/self-build-1.8.1', 'fix/1.8.2-command-routing-chat-scroll' ]
+    branches: [ 'feature/self-build-1.8.1', 'fix/1.8.2-command-routing-chat-scroll', 'fix/1.8.3-chat-text-input' ]
     paths: [ '.github/workflows/self-build.yml', 'MainActivity.kt' ]
   workflow_dispatch:
     inputs:
@@ -90,7 +90,7 @@ jobs:
           test -s "$ROOT/app/src/main/cpp/jarvis_llama.cpp"
           echo "Full app source tree reconstructed."
 
-      - name: Set release version 1.8.2
+      - name: Set release version 1.8.3
         shell: bash
         run: |
           python3 - "$RUNNER_TEMP/jarvis-clean-room/app/build.gradle" <<'PY'
@@ -98,8 +98,8 @@ jobs:
           from pathlib import Path
           p = Path(sys.argv[1])
           s = p.read_text()
-          s, a = re.subn(r'versionCode\s+\d+', 'versionCode 182', s, count=1)
-          s, b = re.subn(r"versionName\s+['\"][^'\"]+['\"]", "versionName '1.8.2'", s, count=1)
+          s, a = re.subn(r'versionCode\s+\d+', 'versionCode 183', s, count=1)
+          s, b = re.subn(r"versionName\s+['\"][^'\"]+['\"]", "versionName '1.8.3'", s, count=1)
           if a != 1 or b != 1:
             raise SystemExit('Could not set versionCode/versionName')
           p.write_text(s)
