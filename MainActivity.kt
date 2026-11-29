@@ -62,6 +62,73 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var ttsReady = false
     private var selectedTtsEnginePackage = ""
     private var ttsFallbackAttempted = false
+    private fun selectedTtsMode(): String = prefs.getString("tts_engine_mode", "device") ?: "device"
+    private fun findAvaCoreTtsPackage(): String? {
+        return try {
+            packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.MATCH_ALL)
+                .firstOrNull { item ->
+                    item.serviceInfo.name.contains("AvaTtsService", ignoreCase = true) ||
+                        item.serviceInfo.packageName.contains("avacore", ignoreCase = true)
+                }?.serviceInfo?.packageName
+        } catch (_: Exception) { null }
+    }
+    private fun preferredDeviceTtsPackage(): String {
+        val installed = try {
+            packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.MATCH_ALL)
+                .map { it.serviceInfo.packageName }.distinct()
+        } catch (_: Exception) { emptyList() }
+        val ava = findAvaCoreTtsPackage()
+        val saved = prefs.getString("tts_device_engine_package", "").orEmpty()
+        if (saved.isNotBlank() && saved in installed && saved != ava) return saved
+        return installed.firstOrNull { it.contains("xiaomi", true) || it.contains("miui", true) || it.contains("mibrain", true) }
+            ?: installed.firstOrNull { it == "com.google.android.tts" }
+            ?: installed.firstOrNull { it != ava }.orEmpty()
+    }
+    private fun initializeTtsEngine() {
+        val mode = selectedTtsMode()
+        val engine = when (mode) {
+            "avacore" -> findAvaCoreTtsPackage().orEmpty()
+            else -> preferredDeviceTtsPackage()
+        }
+        selectedTtsEnginePackage = engine
+        ttsReady = false
+        ttsFallbackAttempted = false
+        try {
+            tts = if (engine.isBlank()) TextToSpeech(this, this) else TextToSpeech(this, this, engine)
+            if (mode == "avacore" && engine.isBlank() && ::status.isInitialized) {
+                status.post { status.text = "موتور آواکور نصب نیست یا سرویس گفتار آن در دسترس نیست؛ انتخاب فعلی حفظ شد." }
+            }
+        } catch (e: Exception) {
+            ttsReady = false
+            if (::status.isInitialized) status.text = "راه‌اندازی موتور گفتار ناموفق بود: " + (e.message ?: "خطا")
+        }
+    }
+    private fun setTtsEngineMode(mode: String) {
+        if (mode !in setOf("avacore", "api", "device")) return
+        if (mode == "avacore" && findAvaCoreTtsPackage().isNullOrBlank()) {
+            reply("موتور آواکور روی گوشی پیدا نشد؛ برنامه AvaCore را نصب و سرویس گفتارش را فعال کن. انتخاب فعلی تغییر نکرد.")
+            return
+        }
+        if (mode == "api" && !cloudTts.isConfigured()) {
+            prefs.edit().putString("tts_engine_mode", "api").apply()
+            showPersianCloudTtsSettings()
+            status.text = "برای فعال‌کردن موتور API، کلید سرویس را وارد کن."
+            return
+        }
+        prefs.edit().putString("tts_engine_mode", mode).apply()
+        try { if (::tts.isInitialized) { tts.stop(); tts.shutdown() } } catch (_: Exception) {}
+        pendingSpeech = null
+        cloudSpeechPending = false
+        if (mode == "device") {
+            val devicePackage = preferredDeviceTtsPackage()
+            if (devicePackage.isNotBlank()) prefs.edit().putString("tts_device_engine_package", devicePackage).apply()
+        }
+        initializeTtsEngine()
+        val label = when (mode) { "avacore" -> "آواکور آفلاین"; "api" -> "API آنلاین"; else -> "موتور صدای گوشی" }
+        status.text = "در حال راه‌اندازی " + label + "…"
+        if (mode == "api") reply("موتور صدای API انتخاب شد.")
+        else pendingSpeech = "موتور " + label + " انتخاب شد."
+    }
     @Volatile private var pendingSpeech: String? = null
     @Volatile private var cloudSpeechPending = false
     private var wakeMode = false
@@ -162,19 +229,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             recordJarvisError("uncaught:" + thread.name, error)
             previousCrashHandler?.uncaughtException(thread, error)
         }
-        // Prefer Xiaomi's installed TTS engine silently; fall back to Google, then the system default.
-        val ttsEngines = try {
-            packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), 0)
-                .map { it.serviceInfo.packageName }.distinct()
-        } catch (_: Exception) { emptyList() }
-        val preferredTtsEngine = ttsEngines.firstOrNull {
-            val name = it.lowercase(Locale.ROOT)
-            name.contains("xiaomi") || name.contains("miui") || name.contains("mibrain")
-        } ?: ttsEngines.firstOrNull { it == "com.google.android.tts" }
-          ?: ttsEngines.firstOrNull()
-        selectedTtsEnginePackage = preferredTtsEngine.orEmpty()
-        tts = if (preferredTtsEngine.isNullOrBlank()) TextToSpeech(this, this)
-            else TextToSpeech(this, this, preferredTtsEngine)
+        // AvaCore is preferred for offline Persian output when its TTS service is installed.
+        // Existing explicit choices are preserved; a fresh install prefers AvaCore.
+        if (!prefs.contains("tts_engine_mode")) {
+            prefs.edit().putString("tts_engine_mode", if (findAvaCoreTtsPackage() != null) "avacore" else "device").apply()
+        }
+        initializeTtsEngine()
         restoreConversation()
         buildUi()
         handleIncomingShareIntent(intent)
@@ -397,6 +457,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         section("01  ·  VOICE & CONVERSATION", "گفتگوی زنده، صدای فارسی و موتور تشخیص", listOf(
             "شروع / پایان مکالمه صوتی زنده" to { toggleVoiceConversation() },
             "قطع فوری صحبت و گوش‌دادن به دستور جدید" to { interruptSpeechAndListen() },
+            "انتخاب موتور صدای JARVIS (آواکور / API / گوشی)" to { showTtsEnginePicker() },
             "انتخاب صدای خروجی JARVIS" to { showVoicePicker() },
             "تنظیم صدای فارسی آنلاین" to { showPersianCloudTtsSettings() },
             "فعال‌سازی موتور Whisper" to { promptWhisperModelDownload() }
@@ -1911,6 +1972,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return manager.getRunningServices(Int.MAX_VALUE).any { it.service.className == WakeWordService::class.java.name }
     }
 
+    private fun showTtsEnginePicker() {
+        val avaAvailable = !findAvaCoreTtsPackage().isNullOrBlank()
+        val current = selectedTtsMode()
+        val choices = arrayOf(
+            if (avaAvailable) "آواکور آفلاین" else "آواکور آفلاین (نصب نیست)",
+            "API آنلاین",
+            "موتور صدای فعلی گوشی"
+        )
+        val values = listOf("avacore", "api", "device")
+        AlertDialog.Builder(this).setTitle("انتخاب موتور صدای JARVIS")
+            .setSingleChoiceItems(choices, values.indexOf(current).coerceAtLeast(0)) { dialog, which ->
+                dialog.dismiss()
+                if (values[which] == "avacore" && !avaAvailable) {
+                    reply("سرویس گفتار آواکور پیدا نشد. ابتدا AvaCore را نصب کن.")
+                } else setTtsEngineMode(values[which])
+            }
+            .setNegativeButton("بستن", null).show()
+    }
+
     private fun showVoicePicker() {
         val voices = try { tts.voices?.filter { it.locale.language == "fa" }?.sortedByDescending { it.quality } ?: emptyList() } catch (_: Exception) { emptyList() }
         if (voices.isEmpty()) {
@@ -2216,6 +2296,35 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handleCommand(raw: String) {
         val corrected = correctCommandTypos(raw)
         val q = normalize(corrected).trim()
+        // Engine commands are shared by typed input and live speech transcription.
+        if (q.contains("موتور صدای فعلی") || q.contains("موتور صدا رو بررسی") || q.contains("وضعیت موتور صدا")) {
+            val label = when (selectedTtsMode()) {
+                "avacore" -> if (findAvaCoreTtsPackage() != null && ttsReady) "آواکور آفلاین (آماده)" else "آواکور انتخاب شده، اما آماده نیست"
+                "api" -> if (cloudTts.isConfigured()) "API آنلاین (تنظیم شده)" else "API انتخاب شده، اما کلید تنظیم نشده"
+                else -> "موتور صدای گوشی (" + selectedTtsEnginePackage.ifBlank { "پیش‌فرض" } + ")"
+            }
+            reply("موتور صدای فعلی: " + label)
+            return
+        }
+        if ((q.contains("موتور صدا") || q.contains("صدای جارویس") || q.contains("صدای خروجی")) &&
+            (q.contains("آوا کور") || q.contains("آواکور") || q.contains("آفلاین"))) {
+            setTtsEngineMode("avacore")
+            return
+        }
+        if ((q.contains("موتور صدا") || q.contains("صدای جارویس") || q.contains("صدای خروجی")) &&
+            (q.contains("api") || q.contains("آنلاین") || q.contains("ای پی آی"))) {
+            setTtsEngineMode("api")
+            return
+        }
+        if ((q.contains("موتور صدا") || q.contains("صدای جارویس") || q.contains("صدای خروجی")) &&
+            (q.contains("گوشی") || q.contains("سیستم") || q.contains("قبلی") || q.contains("پیش فرض"))) {
+            setTtsEngineMode("device")
+            return
+        }
+        if (q.contains("انتخاب موتور صدا") || q.contains("تنظیم موتور صدا")) {
+            showTtsEnginePicker()
+            return
+        }
         if (q.contains("ادامه صف") || q.contains("ادامه کارهای قبلی")) {
             val next = pendingAiPrompts.poll()
             persistPendingAiPrompts()
@@ -3222,11 +3331,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun speak(message: String) {
         val spokenMessage = normalizeJarvisSpeech(message)
         if (spokenMessage.isBlank()) return
+        if (selectedTtsMode() == "api") {
+            if (cloudTts.isConfigured()) speakCloud(spokenMessage)
+            else {
+                if (::status.isInitialized) status.text = "موتور API انتخاب شده، اما کلید API تنظیم نیست."
+                finishSpeechTurn()
+            }
+            return
+        }
+        if (selectedTtsMode() == "avacore" && findAvaCoreTtsPackage().isNullOrBlank()) {
+            if (::status.isInitialized) status.text = "موتور آواکور در دسترس نیست؛ هیچ موتور دیگری خودکار جایگزین نشد."
+            finishSpeechTurn()
+            return
+        }
         if (!::tts.isInitialized) { pendingSpeech = spokenMessage; return }
         if (!ttsReady) {
-            if (cloudTts.isConfigured()) { speakCloud(spokenMessage); return }
             pendingSpeech = spokenMessage
-            if (::status.isInitialized) status.text = "صدای فارسی نصب نیست؛ از تنظیمات، صدای فارسی آنلاین را فعال کن."
+            if (::status.isInitialized) status.text = if (selectedTtsMode() == "avacore")
+                "موتور آواکور هنوز آماده نشده یا صدای فارسی آن در دسترس نیست."
+            else "صدای فارسی موتور گوشی آماده نیست؛ موتور خروجی را از تنظیمات بررسی کن."
             finishSpeechTurn()
             return
         }
@@ -3258,12 +3381,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }, "jarvis_${System.nanoTime()}")
         } catch (_: Exception) { TextToSpeech.ERROR }
         if (result == TextToSpeech.ERROR) {
-            if (cloudTts.isConfigured()) speakCloud(message)
-            else {
-                if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
-                status.text = "پخش صدا ناموفق بود؛ موتور گفتار گوشی را بررسی کن یا صدای فارسی آنلاین را تنظیم کن."
-                finishSpeechTurn()
-            }
+            if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
+            status.text = "پخش صدا با موتور انتخاب‌شده ناموفق بود؛ موتور دیگری خودکار جایگزین نشد."
+            finishSpeechTurn()
         }
     }
 
@@ -3309,13 +3429,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } catch (e: Exception) {
                 runOnUiThread {
                     cloudSpeechPending = false
-                    if (ttsReady) {
-                        status.text = "صدای آنلاین پاسخ نداد؛ از صدای گوشی استفاده می‌کنم."
-                        speak(spokenMessage)
-                    } else {
-                        status.text = "ساخت صدای فارسی ناموفق بود: ${e.message ?: "خطای شبکه"}"
-                        finishSpeechTurn()
-                    }
+                    status.text = "ساخت صدای فارسی از API ناموفق بود: " + (e.message ?: "خطای شبکه")
+                    finishSpeechTurn()
                 }
             }
         }
@@ -3375,7 +3490,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun tryFallbackTtsEngine(): Boolean {
-        if (ttsFallbackAttempted || selectedTtsEnginePackage == "com.google.android.tts") return false
+        if (selectedTtsMode() != "device" || ttsFallbackAttempted || selectedTtsEnginePackage == "com.google.android.tts") return false
         val googleAvailable = try {
             packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), 0)
                 .any { it.serviceInfo.packageName == "com.google.android.tts" }
@@ -3428,17 +3543,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             var result = tts.setLanguage(Locale.forLanguageTag("fa-IR"))
             if (result < TextToSpeech.LANG_AVAILABLE) result = tts.setLanguage(Locale("fa"))
             val persianVoices = try { tts.voices?.filter { it.locale.language == "fa" }.orEmpty() } catch (_: Exception) { emptyList() }
-            val savedVoice = prefs.getString("tts_voice", "")
-            val selectedPersianVoice = persianVoices.firstOrNull { it.name == savedVoice }
-                ?: persianVoices.maxByOrNull { it.quality }
+            val savedVoice = prefs.getString("tts_voice", "").orEmpty()
+            val selectedPersianVoice = if (selectedTtsMode() == "avacore") {
+                persianVoices.firstOrNull { it.name == "fa-ir-ava-goftari" }
+            } else {
+                persianVoices.firstOrNull { it.name == savedVoice } ?: persianVoices.maxByOrNull { it.quality }
+            }
             if (selectedPersianVoice != null) {
                 val voiceResult = try { tts.setVoice(selectedPersianVoice) } catch (_: Exception) { TextToSpeech.ERROR }
                 if (voiceResult == TextToSpeech.SUCCESS) result = TextToSpeech.LANG_AVAILABLE
             }
+            if (selectedTtsMode() == "avacore" && selectedPersianVoice == null) result = TextToSpeech.LANG_NOT_SUPPORTED
             // Do not require an explicitly enumerated Persian Voice: some Android TTS engines
             // support fa-IR through setLanguage while exposing an empty voices list.
             ttsReady = result >= TextToSpeech.LANG_AVAILABLE
-            if (!ttsReady && tryFallbackTtsEngine()) return
+            if (!ttsReady && selectedTtsMode() == "device" && tryFallbackTtsEngine()) return
             if (!ttsReady) {
                 status.text = if (cloudTts.isConfigured()) "صدای فارسی آنلاین آماده استفاده است." else "صدای فارسی نصب نیست؛ در تنظیمات JARVIS صدای آنلاین را فعال کن."
             } else {
@@ -3447,11 +3566,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         selectedTtsEnginePackage.contains("miui", true) ||
                         selectedTtsEnginePackage.contains("mibrain", true) -> "شیائومی"
                     selectedTtsEnginePackage == "com.google.android.tts" -> "Google"
+                    selectedTtsMode() == "avacore" -> "AvaCore آفلاین"
                     else -> "موتور پیش‌فرض گوشی"
                 }
                 status.text = "صدای فارسی JARVIS آماده است · $engineLabel"
             }
-            if (ttsReady || cloudTts.isConfigured()) pendingSpeech?.let { queued -> pendingSpeech = null; speak(queued) }
+            if (ttsReady || (selectedTtsMode() == "api" && cloudTts.isConfigured())) pendingSpeech?.let { queued -> pendingSpeech = null; speak(queued) }
         } else {
             if (tryFallbackTtsEngine()) return
             ttsReady = false
