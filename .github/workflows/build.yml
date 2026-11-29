@@ -4,6 +4,9 @@ name: Build JARVIS APK from source ZIP
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [ main ]
+    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
   push:
     branches: [ main, master ]
     paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
@@ -67,11 +70,11 @@ jobs:
                       <action android:name="android.intent.action.TTS_SERVICE" />
                   </intent>''')
           if missing:
-              block = '\\n'.join(missing)
+              block = '\n'.join(missing)
               if '<queries>' in s:
-                  s = s.replace('<queries>', '<queries>\\n' + block, 1)
+                  s = s.replace('<queries>', '<queries>\n' + block, 1)
               else:
-                  s = s.replace('</manifest>', '    <queries>\\n' + block + '\\n    </queries>\\n</manifest>')
+                  s = s.replace('</manifest>', '    <queries>\n' + block + '\n    </queries>\n</manifest>')
               p.write_text(s)
           PY
 
