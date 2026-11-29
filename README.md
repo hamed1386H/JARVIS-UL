@@ -10,8 +10,8 @@ Use **Actions → Build JARVIS APK from source ZIP → Run workflow**. Release A
 
 Current build workflow version settings are versionCode 179 and versionName 1.7.9. Do not change the signing key or fingerprint casually: an APK signed by a different key cannot update the already-installed app.
 
-## Emulator test
-The Android 15 emulator smoke test runs automatically after a successful build and tests the artifact from that exact workflow run. It can also be started manually; manual mode selects the latest successful build run. The test currently covers launch, screen hierarchy, and basic text entry only.
+## Testing
+No Android emulator or Appium test is used. Pull requests targeting `main` run the real APK build workflow. The release APK is uploaded only after the existing signing-certificate fingerprint check passes. Final installation and behavior checks are performed on the user's actual Android phone; a CI build alone is not described as a successful phone installation.
 
 ## GitHub agent status
 See [docs/GITHUB_AGENT_GUIDE.md](docs/GITHUB_AGENT_GUIDE.md). Important: the current in-app chat core is not yet a full GitHub client. Do not claim that JARVIS can edit repositories or run Actions until those operations are implemented and verified.
