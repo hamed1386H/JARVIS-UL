@@ -1964,7 +1964,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     // Route self-build requests before generic settings/app commands. Long prompts often
     // contain the word "تنظیمات"; they must never fall through to ACTION_SETTINGS.
     // Open the self-repair configuration only for an explicit, standalone settings command.
-    // Explanations, ordinary questions and long prompts mentioning self-repair stay in chat.
+    // Only an exact, standalone settings phrase may open the self-repair configuration; all other text stays in chat.
     private fun isSelfBuildRequest(q: String): Boolean {
         val explicitSettingsCommands = setOf(
             normalize("باز کردن مرکز خودساز"),
