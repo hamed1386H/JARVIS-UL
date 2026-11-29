@@ -3386,12 +3386,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         } catch (_: Exception) { TextToSpeech.LANG_NOT_SUPPORTED }
         if (faResult < TextToSpeech.LANG_AVAILABLE) {
-            if (cloudTts.isConfigured()) speakCloud(spokenMessage)
-            else {
-                pendingSpeech = null
+            pendingSpeech = null
+            if (selectedTtsMode() == "avacore") {
+                status.text = "صدای فارسی آواکور در دسترس نیست؛ انتخاب آواکور حفظ شد و موتور دیگری جایگزین نشد."
+            } else if (cloudTts.isConfigured()) {
+                speakCloud(spokenMessage)
+            } else {
                 status.text = "صدای فارسی گوشی در دسترس نیست؛ بسته گفتار فارسی را نصب کن."
                 finishSpeechTurn()
             }
+            if (selectedTtsMode() == "avacore") finishSpeechTurn()
             return
         }
         val result = try {
