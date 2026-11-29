@@ -73,7 +73,7 @@ jobs:
               p.write_text(s)
           PY
 
-      - name: Set JARVIS 1.7.0 version
+      - name: Set JARVIS 1.7.1 version
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -82,8 +82,8 @@ jobs:
           if not gradle.exists():
               raise SystemExit('app/build.gradle not found in source archive')
           content = gradle.read_text()
-          content, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 170', content, count=1)
-          content, name_count = re.subn(r'versionName\s+.*', "versionName '1.7.0'", content, count=1)
+          content, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 171', content, count=1)
+          content, name_count = re.subn(r'versionName\s+.*', "versionName '1.7.1'", content, count=1)
           if not code_count or not name_count:
               raise SystemExit('Could not update Android versionCode/versionName')
           gradle.write_text(content)
@@ -136,14 +136,60 @@ jobs:
           }
           EOF
 
+      - name: Configure persistent release signing when keystore secrets are provided
+        if: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' }}
+        working-directory: jarvis-source
+        env:
+          JARVIS_KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
+          JARVIS_KEYSTORE_PASSWORD: ${{ secrets.JARVIS_KEYSTORE_PASSWORD }}
+          JARVIS_KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
+          JARVIS_KEY_PASSWORD: ${{ secrets.JARVIS_KEY_PASSWORD }}
+        run: |
+          echo "$JARVIS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/jarvis-release.jks"
+          export JARVIS_KEYSTORE_PATH="$RUNNER_TEMP/jarvis-release.jks"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/build.gradle')
+          s = p.read_text()
+          signing = '''
+              signingConfigs {
+                  stable {
+                      storeFile file(System.getenv('JARVIS_KEYSTORE_PATH'))
+                      storePassword System.getenv('JARVIS_KEYSTORE_PASSWORD')
+                      keyAlias System.getenv('JARVIS_KEY_ALIAS')
+                      keyPassword System.getenv('JARVIS_KEY_PASSWORD')
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.stable
+                      minifyEnabled false
+                  }
+              }
+          '''
+          s = s.replace('android {', 'android {\\n' + signing, 1)
+          p.write_text(s)
+          PY
+          echo "JARVIS_KEYSTORE_PATH=$JARVIS_KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "JARVIS_KEYSTORE_PASSWORD=$JARVIS_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "JARVIS_KEY_ALIAS=$JARVIS_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "JARVIS_KEY_PASSWORD=$JARVIS_KEY_PASSWORD" >> "$GITHUB_ENV"
+
       - name: Build APK with local llama.cpp runtime
         working-directory: jarvis-source
-        run: gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" assembleDebug
+        run: |
+          if [ -n "$JARVIS_KEYSTORE_PATH" ]; then
+            gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" assembleDebug assembleRelease
+          else
+            gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" assembleDebug
+          fi
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
           name: JARVIS-debug-apk
-          path: jarvis-source/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            jarvis-source/app/build/outputs/apk/debug/app-debug.apk
+            jarvis-source/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14
