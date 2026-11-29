@@ -23,6 +23,7 @@ class SelfRepairEngine(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("jarvis_self_repair", Context.MODE_PRIVATE)
     private val alias = "jarvis_self_repair_token_v1"
+    private val baseBranch = "fix/1.8.4-chat-ime-focus"
 
     data class SourceFile(val path: String, val size: Long)
     data class RepositorySnapshot(val branch: String, val files: List<SourceFile>)
@@ -42,8 +43,7 @@ class SelfRepairEngine(context: Context) {
 
     fun inspectSource(): RepositorySnapshot {
         val repo = repository()
-        val branch = request("GET", "https://api.github.com/repos/$repo", null)
-            .optString("default_branch", "main")
+        val branch = baseBranch
         val tree = request("GET", "https://api.github.com/repos/$repo/git/trees/$branch?recursive=1", null)
         check(!tree.optBoolean("truncated", false)) { "فهرست سورس ناقص برگشت؛ بررسی کامل انجام نشد." }
         val entries = tree.optJSONArray("tree") ?: JSONArray()
@@ -61,7 +61,7 @@ class SelfRepairEngine(context: Context) {
         return RepositorySnapshot(branch, files)
     }
 
-    fun readSource(path: String, ref: String = "main"): String {
+    fun readSource(path: String, ref: String = baseBranch): String {
         require(path.isNotBlank() && !path.startsWith("/") && !path.contains("..")) { "مسیر فایل معتبر نیست." }
         val encoded = path.split("/").joinToString("/") { java.net.URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
         val result = request("GET", "https://api.github.com/repos/${repository()}/contents/$encoded?ref=$ref", null)
@@ -72,8 +72,7 @@ class SelfRepairEngine(context: Context) {
     fun createRepairBranch(branch: String): String {
         require(branch.matches(Regex("jarvis-repair-[0-9]{8}-[0-9]{6}"))) { "نام شاخه مجاز نیست." }
         val repo = repository()
-        val base = request("GET", "https://api.github.com/repos/$repo", null).optString("default_branch", "main")
-        val ref = request("GET", "https://api.github.com/repos/$repo/git/ref/heads/$base", null)
+        val ref = request("GET", "https://api.github.com/repos/$repo/git/ref/heads/$baseBranch", null)
         val sha = ref.optJSONObject("object")?.optString("sha").orEmpty()
         check(sha.isNotBlank()) { "نسخه پایه مخزن پیدا نشد." }
         request("POST", "https://api.github.com/repos/$repo/git/refs",
@@ -84,7 +83,7 @@ class SelfRepairEngine(context: Context) {
     data class ProposedPatch(val path: String, val summary: String, val content: String)
 
     /** Uses the configured online AI to draft a complete replacement for one source file. */
-    fun proposeRepair(path: String, task: String, ai: JarvisAgentCore, ref: String = "main"): ProposedPatch {
+    fun proposeRepair(path: String, task: String, ai: JarvisAgentCore, ref: String = baseBranch): ProposedPatch {
         require(task.isNotBlank() && task.length <= 3000) { "شرح مشکل باید بین ۱ تا ۳۰۰۰ نویسه باشد." }
         require(path.endsWith(".kt") || path.endsWith(".gradle") || path.endsWith(".xml")) {
             "فعلاً فقط فایل‌های Kotlin، Gradle و XML قابل اصلاح‌اند."
@@ -129,6 +128,17 @@ $original
         return ProposedPatch(path, summary.take(1000), content)
     }
 
+    fun createPullRequest(branch: String, title: String, body: String): String {
+        require(branch.matches(Regex("jarvis-repair-[0-9]{8}-[0-9]{6}"))) { "شاخه تعمیر معتبر نیست." }
+        val repo = repository()
+        val response = request("POST", "https://api.github.com/repos/$repo/pulls",
+            JSONObject().put("title", title.take(200)).put("head", branch)
+                .put("base", baseBranch).put("body", body.take(5000)).put("draft", true))
+        val url = response.optString("html_url")
+        check(url.startsWith("https://github.com/")) { "GitHub آدرس PR معتبر برنگرداند." }
+        return url
+    }
+
     fun newRepairBranch(): String {
         val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
             .format(java.util.Date())
@@ -158,9 +168,7 @@ $original
      * builds a signed update. The private release key remains only in GitHub Actions.
      */
     fun startBuild(branch: String) {
-        require(branch.startsWith("jarvis-repair-") || branch == "feature/self-build-1.8.1") {
-            "ساخت فقط از شاخه‌های خودساز مجاز است."
-        }
+        require(branch.matches(Regex("jarvis-repair-[0-9]{8}-[0-9]{6}")) || branch == baseBranch) { "ساخت فقط از نسخه 1.8.4 یا شاخه تعمیر JARVIS مجاز است." }
         val repo = repository()
         val workflow = request("GET", "https://api.github.com/repos/$repo/actions/workflows/self-build.yml", null)
         val id = workflow.optLong("id", -1L)
