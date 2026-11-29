@@ -12,6 +12,8 @@ class JarvisOrbView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var pulse = 0.45f
     private var rotation = 0f
+    private var depthRotation = 0f
+    private var parallax = 0f
     private var mode = Mode.IDLE
     private var audioLevel = 0f
     private var animator: ValueAnimator? = null
@@ -37,6 +39,8 @@ class JarvisOrbView(context: Context) : View(context) {
             addUpdateListener {
                 pulse = it.animatedValue as Float
                 rotation = pulse * 360f
+                depthRotation = pulse * 720f
+                parallax = kotlin.math.sin(Math.toRadians((pulse * 360.0).toDouble())).toFloat()
                 invalidate()
             }
             start()
@@ -114,6 +118,43 @@ class JarvisOrbView(context: Context) : View(context) {
         paint.color = Color.rgb(180, 153, 255)
         canvas.drawCircle(cx - r * 1.48f, cy, 2.6f, paint)
         canvas.restore()
+
+        // Multi-axis holographic orbits: layered elliptical planes create a deep, 8D-inspired look.
+        canvas.save()
+        canvas.rotate(rotation * 0.73f, cx, cy)
+        canvas.scale(1f, 0.34f + kotlin.math.abs(parallax) * 0.10f, cx, cy)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.7f
+        paint.color = Color.argb(115, 93, 218, 255)
+        canvas.drawOval(RectF(cx - r * 1.72f, cy - r * 1.72f, cx + r * 1.72f, cy + r * 1.72f), paint)
+        canvas.restore()
+
+        canvas.save()
+        canvas.rotate(-depthRotation * 0.61f, cx, cy)
+        canvas.scale(0.42f + kotlin.math.abs(parallax) * 0.08f, 1f, cx, cy)
+        paint.strokeWidth = 1.5f
+        paint.color = Color.argb(125, 185, 125, 255)
+        canvas.drawOval(RectF(cx - r * 1.78f, cy - r * 1.78f, cx + r * 1.78f, cy + r * 1.78f), paint)
+        canvas.restore()
+
+        canvas.save()
+        canvas.rotate(depthRotation * 0.37f, cx, cy)
+        canvas.scale(1f, 0.58f, cx, cy)
+        paint.strokeWidth = 1.0f
+        paint.color = Color.argb(75, 92, 155, 255)
+        canvas.drawOval(RectF(cx - r * 1.92f, cy - r * 1.92f, cx + r * 1.92f, cy + r * 1.92f), paint)
+        canvas.restore()
+
+        // Floating depth particles move on different orbital planes.
+        for (i in 0 until 8) {
+            val angle = Math.toRadians((rotation * (if (i % 2 == 0) 0.8f else -0.55f) + i * 45f).toDouble())
+            val orbit = r * (1.55f + (i % 3) * 0.12f)
+            val px = cx + kotlin.math.cos(angle).toFloat() * orbit
+            val py = cy + kotlin.math.sin(angle).toFloat() * orbit * (0.48f + (i % 2) * 0.28f)
+            paint.style = Paint.Style.FILL
+            paint.color = if (i % 2 == 0) Color.argb(210, 111, 226, 255) else Color.argb(205, 190, 143, 255)
+            canvas.drawCircle(px, py, 1.8f + energy * 2.2f, paint)
+        }
 
         // Glass core.
         paint.style = Paint.Style.FILL
