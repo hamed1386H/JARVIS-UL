@@ -623,7 +623,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 if (!isFinishing) {
                                     val preview = patch.content.take(1800)
                                     addSelfRepairChatStage("۲/۴ · پیش‌نویس اصلاحیه آماده شد.\nفایل: ${patch.path}\nتوضیح: ${patch.summary}\n\nپیش‌نمایش:\n$preview")
-                                    addSelfRepairChatStage("۳/۴ · هنوز هیچ فایلی در GitHub تغییر نکرده و ساخت APK شروع نشده است؛ برای ثبت، تأیید جداگانه لازم است.")
+                                    AlertDialog.Builder(this@MainActivity)
+                                        .setTitle("تأیید اصلاح JARVIS")
+                                        .setMessage("این تغییر فقط روی شاخه تعمیر جداگانه نسخه 1.8.4 ثبت می‌شود. سپس یک Pull Request آزمایشی ساخته و ساخت APK از GitHub Actions آغاز می‌شود. شاخه اصلی دست‌نخورده می‌ماند. آیا اجازه ثبت این اصلاحیه را می‌دهی؟")
+                                        .setPositiveButton("تأیید و ثبت") { _, _ ->
+                                            addSelfRepairChatStage("۳/۴ · تأیید شد؛ در حال ساخت شاخه تعمیر از نسخه 1.8.4 و ثبت اصلاحیه…")
+                                            executor.execute {
+                                                try {
+                                                    val repairBranch = selfRepair.newRepairBranch()
+                                                    selfRepair.writeApprovedFile(repairBranch, patch.path, patch.content, "JARVIS self-repair: ${patch.path}")
+                                                    val prUrl = selfRepair.createPullRequest(repairBranch, "JARVIS self-repair: ${patch.path}", "Automated repair proposal based on JARVIS 1.8.4.\\n\\n${patch.summary}\\n\\nBuild is dispatched for verification; this PR remains unmerged.")
+                                                    runOnUiThread { if (!isFinishing) addSelfRepairChatStage("۴/۴ · اصلاحیه در GitHub ثبت شد.\\nشاخه: $repairBranch\\nدرخواست بررسی: $prUrl\\nدر حال آغاز ساخت APK…") }
+                                                    selfRepair.startBuild(repairBranch)
+                                                    runOnUiThread { if (!isFinishing) addSelfRepairChatStage("ساخت APK برای شاخه $repairBranch به GitHub Actions سپرده شد. نتیجه باید از بخش Actions بررسی شود.") }
+                                                } catch (e: Exception) {
+                                                    runOnUiThread { if (!isFinishing) addSelfRepairChatStage("ثبت اصلاحیه یا آغاز ساخت ناموفق بود: ${e.message ?: "خطای ناشناخته"}") }
+                                                }
+                                            }
+                                        }
+                                        .setNegativeButton("فعلاً نه", null)
+                                        .show()
                                 }
                             }
                         } catch (e: Exception) {
