@@ -330,13 +330,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showJarvisSettings() {
         val groups = arrayOf(
             "🧠 هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین"),
-            "🎙 صدا و گفتار" to arrayOf("انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
+            "🎙 صدا و گفتار" to arrayOf("انتخاب موتور خروجی صدا", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
             "📱 گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "⚙️ دستیار و اطلاعات" to arrayOf("فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }),
-            arrayOf<() -> Unit>({ showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
+            arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() })
         )
@@ -1218,6 +1218,41 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun isWakeServiceRunning(): Boolean {
         val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
         return manager.getRunningServices(Int.MAX_VALUE).any { it.service.className == WakeWordService::class.java.name }
+    }
+
+    private fun showTtsEnginePicker() {
+        val services = try {
+            packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.MATCH_ALL)
+        } catch (_: Exception) { emptyList() }
+        if (services.isEmpty()) {
+            reply("هیچ موتور تبدیل متن به گفتاری روی گوشی پیدا نشد")
+            return
+        }
+        val engines = services.map { info ->
+            val pkg = info.serviceInfo.packageName
+            val label = info.serviceInfo.loadLabel(packageManager).toString()
+            Triple(pkg, label, (pkg + " " + label).lowercase(Locale.ROOT))
+        }.distinctBy { it.first }
+        val labels = engines.map { (pkg, label, search) ->
+            val marker = if (search.contains("avacore") || search.contains("ava core") || search.contains("آوا کور")) " • AvaCore" else ""
+            "$label$marker\n$pkg"
+        }.toTypedArray()
+        val checked = engines.indexOfFirst { it.first == selectedTtsEnginePackage }.coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("انتخاب موتور صدای JARVIS")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                val pkg = engines[which].first
+                if (pkg == selectedTtsEnginePackage) {
+                    dialog.dismiss()
+                    return@setSingleChoiceItems
+                }
+                selectedTtsEnginePackage = pkg
+                prefs.edit().putString("tts_engine_package", pkg).apply()
+                ttsReady = false
+                try { tts.stop(); tts.shutdown() } catch (_: Exception) { }
+                tts = TextToSpeech(this, this, pkg)
+                status.text = "در حال راه‌اندازی موتور صدای انتخاب‌شده…"
+                dialog.dismiss()
+            }.setNegativeButton("بستن", null).show()
     }
 
     private fun showVoicePicker() {
