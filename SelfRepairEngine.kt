@@ -152,13 +152,19 @@ $original
         request("PUT", url, body)
     }
 
-    /** Starts the existing protected APK workflow; signing secrets stay in GitHub Actions. */
+    /**
+     * Recreates the complete Android project in a fresh CI workspace from the checked-in
+     * source archive, reapplies every maintained source overlay, runs verification and
+     * builds a signed update. The private release key remains only in GitHub Actions.
+     */
     fun startBuild(branch: String) {
-        require(branch.startsWith("jarvis-repair-")) { "ساخت فقط از شاخه تعمیر مجاز است." }
+        require(branch.startsWith("jarvis-repair-") || branch == "feature/self-build-1.8.1") {
+            "ساخت فقط از شاخه‌های خودساز مجاز است."
+        }
         val repo = repository()
-        val workflow = request("GET", "https://api.github.com/repos/$repo/actions/workflows/build.yml", null)
+        val workflow = request("GET", "https://api.github.com/repos/$repo/actions/workflows/self-build.yml", null)
         val id = workflow.optLong("id", -1L)
-        check(id > 0) { "گردش‌کار ساخت APK پیدا نشد." }
+        check(id > 0) { "گردش‌کار بازسازی کامل پروژه پیدا نشد." }
         request("POST", "https://api.github.com/repos/$repo/actions/workflows/$id/dispatches",
             JSONObject().put("ref", branch))
     }
