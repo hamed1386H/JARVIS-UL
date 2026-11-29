@@ -18,6 +18,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      JARVIS_SIGNING_CONFIGURED: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' }}
     timeout-minutes: 180
     steps:
       - name: Checkout repository
@@ -137,7 +139,7 @@ jobs:
           EOF
 
       - name: Configure persistent release signing when keystore secrets are provided
-        if: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' }}
+        if: env.JARVIS_SIGNING_CONFIGURED == 'true'
         working-directory: jarvis-source
         env:
           JARVIS_KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
