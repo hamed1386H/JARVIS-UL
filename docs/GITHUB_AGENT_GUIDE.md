@@ -14,8 +14,8 @@ A real in-app GitHub agent requires all of these pieces before it can claim to o
 2. A secure credential entry/storage flow. Never embed a personal access token in source, resources, logs, prompts, or an APK. Prefer a small backend that stores credentials as server-side secrets; if direct user tokens are used, explain the exposure risks and never print them.
 3. Explicit repository selection and branch selection. Read before writing; show a diff and request confirmation before destructive or release-affecting changes.
 4. Implemented operations: read repository/file, create a working branch, create/update files using the current blob SHA, create commits/PRs, dispatch or inspect Actions, fetch logs, and download artifacts. Each operation must report its actual GitHub response.
-5. A build pipeline that runs tests, builds debug/release, verifies the release signature against the pinned fingerprint, and uploads artifacts only on success.
-6. A test pipeline that tests the artifact produced by the exact build run, not a hard-coded historical artifact ID.
+5. A build pipeline that builds debug/release, verifies the release signature against the pinned fingerprint, and uploads artifacts only on success. Pull requests targeting `main` must run this build before merge.
+6. Final installation and behavior verification must be performed on the user's actual Android phone. Do not use an emulator or claim a CI build proves installation on the phone.
 
 Do not attempt to turn free-form model text into arbitrary shell commands. Use typed, allow-listed operations and validate repository, path, branch, URL, and artifact identifiers. Never expose token values in exceptions or logs.
 
@@ -36,12 +36,11 @@ Explain technical words once in everyday language. Example: “Commit یعنی �
 - Preserve existing features unless a change is necessary and explained.
 - Never edit the default branch directly during diagnosis; use a repair branch and pull request.
 - Back up/read the original file and verify its current SHA before replacing it.
-- Run formatting, unit tests, Android lint where configured, and Gradle build.
+- Run available static checks and Gradle build. Do not run Android emulator or Appium tests; reserve final installation checks for the user's physical phone.
 - If any test fails, do not publish or label the APK as ready.
 - Preserve the existing applicationId, version progression, signing keystore, alias, and pinned signing fingerprint.
-- Never claim emulator testing is equivalent to testing on the user's Xiaomi phone.
 - A successful workflow upload is not proof the APK installs over the user's current app. Verify signature compatibility and versionCode first.
 
-## Current testing limitations
+## Physical-device verification
 
-The Appium smoke test only launches the app, inspects the initial UI, and attempts text entry in a visible EditText. It does not yet verify semantic chat responses, microphone/audio, wake-word behavior, settings navigation, scrolling, or all controls. Those need dedicated test scenarios and fixtures.
+A successful CI build proves only that GitHub Actions produced an APK and that the release certificate matched the pinned fingerprint. It does not prove installation or runtime behavior on the user's Xiaomi phone. Report these as separate stages. Do not claim phone installation, chat, microphone, audio, wake-word, settings, or scrolling checks passed until the user performs or supplies results from those checks.
