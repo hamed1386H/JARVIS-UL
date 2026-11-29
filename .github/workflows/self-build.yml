@@ -1,6 +1,9 @@
 name: JARVIS full self-build 1.8.1
 
 on:
+  push:
+    branches: [ 'feature/self-build-1.8.1' ]
+    paths: [ '.github/workflows/self-build.yml' ]
   workflow_dispatch:
     inputs:
       rebuild_reason:
