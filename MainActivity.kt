@@ -595,7 +595,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val localOk = isValidGguf(localModelFile, 100000000L)
         val faVoice = try { tts.voices?.any { it.locale.language == "fa" } == true } catch (_: Exception) { false }
         val outputReady = ttsReady || cloudTts.isConfigured()
-        val speechRecognitionOk = SpeechRecognizer.isRecognitionAvailable(this) || (WhisperEngine.isAvailable() && whisperOk)
+        val speechRecognitionOk = try { SpeechRecognizer.isRecognitionAvailable(this) } catch (_: Exception) { false }
+        val speechProviders = try {
+            packageManager.queryIntentServices(Intent(android.speech.RecognitionService.SERVICE_INTERFACE), PackageManager.MATCH_ALL)
+                .map { it.serviceInfo.packageName }.distinct().joinToString().ifBlank { "سرویس مشخصی پیدا نشد" }
+        } catch (_: Exception) { "قابل شناسایی نیست" }
+        val internetOk = try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val network = cm.activeNetwork
+            val caps = network?.let { cm.getNetworkCapabilities(it) }
+            caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true && caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } catch (_: Exception) { false }
         val textInputOk = ::input.isInitialized
         val version = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "نامشخص" } catch (_: Exception) { "نامشخص" }
         val logFile = java.io.File(filesDir, "jarvis_diagnostics.log")
@@ -609,8 +619,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             appendLine("ورودی متنی و صفحه چت: ${state(textInputOk)}")
             appendLine("مجوز میکروفون: ${state(micOk)}")
             appendLine("مجوز اعلان‌ها: ${state(noticeOk)}")
-            appendLine("تشخیص گفتار فارسی: ${state(speechRecognitionOk)}")
-            appendLine("مدل Whisper آفلاین: ${state(whisperOk)} / حجم: ${whisperModelFile.length()} بایت")
+            appendLine("موتور تشخیص گفتار اندروید (اولویت اصلی): ${state(speechRecognitionOk)}")
+            appendLine("سرویس‌های نصب‌شده گفتار: $speechProviders")
+            appendLine("اینترنت معتبر: ${state(internetOk)}")
+            appendLine("خطای اخیر گفتار: ${lastSpeechError.ifBlank { "موردی ثبت نشده" }}")
+            appendLine("مدل Whisper آفلاین (برای گوش‌به‌زنگ): ${state(whisperOk)} / حجم: ${whisperModelFile.length()} بایت")
             appendLine("اجرای سرویس گوش‌به‌زنگ: ${state(wakeRunning)}")
             appendLine("تنظیم گوش‌به‌زنگ: ${state(wakeWanted, "فعال", "خاموش")}")
             appendLine("محدودیت باتری برداشته شده: ${state(batteryOk)}")
