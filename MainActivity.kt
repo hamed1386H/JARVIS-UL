@@ -67,6 +67,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var wakeMode = false
     @Volatile private var voiceSessionActive = false
     private var voiceDialog: AlertDialog? = null
+    private var liveRecognitionFailures = 0
+    @Volatile private var lastSpeechError = ""
+    private var liveRetryTask: Runnable? = null
+    private var liveTimeoutTask: Runnable? = null
     private var voiceOrb: JarvisOrbView? = null
     private var chatShellView: View? = null
     private var chatComposerView: View? = null
@@ -1133,19 +1137,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (androidRecognitionActive) {
-            // Recover from Android speech services that never deliver onResults/onError.
             val elapsed = android.os.SystemClock.elapsedRealtime() - androidRecognitionStartedAtMs
-            if (androidRecognitionStartedAtMs > 0L && elapsed > 25000L) {
+            if (androidRecognitionStartedAtMs > 0L && elapsed > 30000L) {
+                recordJarvisError("speech_watchdog_timeout", IllegalStateException("Android recognizer exceeded 30 seconds"))
                 androidRecognitionActive = false
                 destroySpeechRecognizer()
-                if (::status.isInitialized) status.text = "سرویس تشخیص گفتار متوقف شده بود؛ دوباره تلاش می‌کنم…"
-            } else {
-                if (!voiceSessionActive) status.text = "در حال گوش‌دادن؛ لطفاً صحبتت را تمام کن…"
-                speechWatchdog.postDelayed({
-                    if (activityVisible && !isFinishing && !isJarvisSpeaking() && !voiceCaptureActive.get()) beginListening()
-                }, 1200L)
-                return
-            }
+                lastSpeechError = "موتور گفتار پاسخ نداد؛ تلاش مجدد."
+                if (voiceSessionActive) scheduleLiveRecognitionRetry(900L)
+            } else return
         }
         if (voiceCaptureActive.get()) {
             val captureAge = android.os.SystemClock.elapsedRealtime() - voiceCaptureStartedAtMs
@@ -1165,34 +1164,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 return
             }
         }
-        // Prefer Android's Persian speech service for a fast response. Whisper remains the offline fallback.
-        if (SpeechRecognizer.isRecognitionAvailable(this)) {
-            startAndroidSpeechRecognition()
-        } else {
-            startWhisperFallback()
+        // Android system speech provider is primary. Whisper remains for wake-word standby only.
+        val available = try { SpeechRecognizer.isRecognitionAvailable(this) } catch (_: Exception) { false }
+        if (available) startAndroidSpeechRecognition() else {
+            lastSpeechError = "موتور تشخیص گفتار اندروید در دسترس نیست."
+            recordJarvisError("speech_service_unavailable", IllegalStateException(lastSpeechError))
+            setJarvisMode(JarvisOrbView.Mode.IDLE)
+            status.text = lastSpeechError + " سرویس گفتار فارسی گوشی را فعال کن."
+            if (voiceSessionActive) scheduleLiveRecognitionRetry(2500L)
         }
     }
 
     private fun startAndroidSpeechRecognition() {
         try {
             speechRecognizer?.destroy()
-            // Use Xiaomi's standard Android recognition service when it is installed.
-            // This binds directly to the service; it does not open Xiaomi settings or another app.
-            val xiaomiRecognizer = if (android.os.Build.VERSION.SDK_INT >= 31) {
-                try {
-                    packageManager.queryIntentServices(
-                        Intent(android.speech.RecognitionService.SERVICE_INTERFACE), PackageManager.MATCH_ALL
-                    ).firstOrNull { service ->
-                        val packageName = service.serviceInfo.packageName.lowercase(Locale.ROOT)
-                        packageName.contains("xiaomi") || packageName.contains("miui") ||
-                            packageName.contains("mibrain")
-                    }?.serviceInfo?.let { android.content.ComponentName(it.packageName, it.name) }
-                } catch (_: Exception) { null }
-            } else null
-            val recognizer = if (xiaomiRecognizer != null && SpeechRecognizer.isRecognitionAvailable(this)) {
-                try { SpeechRecognizer.createSpeechRecognizer(this, xiaomiRecognizer) }
-                catch (_: Exception) { SpeechRecognizer.createSpeechRecognizer(this) }
-            } else SpeechRecognizer.createSpeechRecognizer(this)
+            // Respect the speech provider selected in Android settings; prioritize the Persian system engine.
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
             speechRecognizer = recognizer
             androidRecognitionActive = true
             androidRecognitionStartedAtMs = android.os.SystemClock.elapsedRealtime()
