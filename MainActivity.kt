@@ -94,6 +94,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val localAi = LocalAiEngine()
     private val agentCore by lazy { JarvisAgentCore(this) }
     private val selfRepair by lazy { SelfRepairEngine(this) }
+    private val updateManager by lazy { JarvisUpdateManager(this) }
     @Volatile private var pendingSelfRepairPatch: SelfRepairEngine.ProposedPatch? = null
     private val whisper = WhisperEngine()
     private val requestWhisperModel = 106
@@ -181,6 +182,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         registerModelDownloadReceiver()
         autoLoadLocalModel()
         autoLoadWhisperModel()
+        window.decorView.postDelayed({ checkForJarvisUpdate(silent = true) }, 10000L)
         window.decorView.post { startFirstLaunchPermissionFlow() }
     }
 
@@ -669,6 +671,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun checkForJarvisUpdate(silent: Boolean) {
+        updateManager.checkAndDownload(
+            onStatus = { message -> runOnUiThread { if (!isFinishing && !silent) addSelfRepairChatStage(message) } },
+            onReady = { runOnUiThread { if (!isFinishing) addSelfRepairChatStage("آپدیت جدید JARVIS دانلود و بررسی شد. برای نصب، در همین چت بنویس «نصب آپدیت».") } },
+            onNoUpdate = { runOnUiThread { if (!isFinishing && !silent) addSelfRepairChatStage("نسخه جدیدی پیدا نشد؛ JARVIS به‌روز است.") } },
+            onError = { message -> runOnUiThread { if (!isFinishing && !silent) addSelfRepairChatStage("بررسی آپدیت انجام نشد: $message") } }
+        )
+    }
+
+    private fun installDownloadedJarvisUpdate() {
+        when (updateManager.installDownloaded(this)) {
+            JarvisUpdateManager.InstallResult.LAUNCHED -> addSelfRepairChatStage("نصب‌کننده اندروید باز شد؛ نصب نسخه جدید را تأیید کن.")
+            JarvisUpdateManager.InstallResult.PERMISSION_REQUIRED -> addSelfRepairChatStage("اندروید اجازه نصب از JARVIS را هنوز نداده است. در صفحه بازشده «Allow from this source» را فعال کن و سپس دوباره بنویس «نصب آپدیت».")
+            JarvisUpdateManager.InstallResult.NO_FILE -> addSelfRepairChatStage("فایل آپدیت آماده نیست. ابتدا «بررسی آپدیت» را اجرا کن.")
+            JarvisUpdateManager.InstallResult.FAILED -> addSelfRepairChatStage("بازکردن نصب‌کننده ناموفق بود. فایل یا مجوز نصب را بررسی کن.")
+        }
+    }
     private fun showJarvisDiagnostics(share: Boolean) {
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -1932,6 +1951,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val q = normalize(raw).trim()
         if (q == normalize("تأیید اصلاحیه") || q == normalize("تایید اصلاحیه")) {
             approvePendingSelfRepair()
+            return
+        }
+        if (q == normalize("نصب آپدیت") || q == normalize("نصب بروزرسانی") || q == normalize("نصب به‌روزرسانی")) {
+            installDownloadedJarvisUpdate()
+            return
+        }
+        if (q == normalize("بررسی آپدیت") || q == normalize("بررسی بروزرسانی")) {
+            checkForJarvisUpdate(silent = false)
             return
         }
         if (q == normalize("لغو اصلاحیه")) {
