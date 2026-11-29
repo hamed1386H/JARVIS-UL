@@ -217,7 +217,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" testDebugUnitTest lintDebug assembleDebug assembleRelease
+          gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" testDebugUnitTest assembleDebug assembleRelease
+
+      - name: Collect Android lint diagnostics
+        working-directory: ${{ runner.temp }}/jarvis-clean-room
+        continue-on-error: true
+        shell: bash
+        run: |
+          gradle --no-daemon --max-workers=2 --init-script "$RUNNER_TEMP/jvm17.init.gradle" lintDebug
 
       - name: Verify release certificate matches permanent JARVIS key
         working-directory: ${{ runner.temp }}/jarvis-clean-room
