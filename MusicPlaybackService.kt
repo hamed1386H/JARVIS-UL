@@ -32,20 +32,21 @@ class MusicPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_PLAY_RANDOM -> {
-                startForeground(notificationId, makeNotification("در حال پیدا کردن آهنگ", false))
-                loadAndPlay()
-            }
+        val action = intent?.action
+        if (action == ACTION_STOP) {
+            stopMusic()
+            return START_NOT_STICKY
+        }
+        // Android requires a foreground service to publish its notification immediately,
+        // including when a media-control action arrives before a player exists.
+        startForeground(notificationId, makeNotification("در حال آماده‌سازی پخش موسیقی", false))
+        when (action) {
+            ACTION_PLAY_RANDOM -> loadAndPlay()
             ACTION_NEXT -> move(1)
             ACTION_PREVIOUS -> move(-1)
             ACTION_PAUSE -> pauseMusic()
             ACTION_RESUME -> resumeMusic()
-            ACTION_STOP -> stopMusic()
-            else -> if (player == null) {
-                startForeground(notificationId, makeNotification("در حال پیدا کردن آهنگ", false))
-                loadAndPlay()
-            }
+            else -> if (player == null) loadAndPlay()
         }
         return START_NOT_STICKY
     }
