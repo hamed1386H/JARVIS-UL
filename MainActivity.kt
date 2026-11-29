@@ -106,6 +106,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val whisper = WhisperEngine()
     private val requestWhisperModel = 106
     private val requestDownloadFolder = 108
+    private val requestDownloadsAccess = 113
     private val requestSmsContacts = 109
     private val requestContactAction = 110
     private val requestMediaShare = 112
@@ -403,6 +404,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         section("02  ·  INTELLIGENCE CORE", "مدل محلی و اتصال هوش آنلاین", listOf(
             "دانلود / فعال‌سازی مدل محلی Qwen" to { promptRecommendedModelDownload() },
             "انتخاب فایل مدل GGUF" to { selectLocalModel() },
+            "اجازه خواندن پوشه Downloads" to { requestDownloadsFolderAccess() },
+            "بررسی و انتخاب مدل آفلاین از Downloads" to { showDownloadedOfflineModels() },
             "تخلیه مدل از حافظه" to { unloadLocalModel() },
             "تنظیم موتور هوش آنلاین و API" to { showOnlineAiSettings() }
         ))
@@ -1600,6 +1603,97 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setNegativeButton("لغو", null).show()
     }
 
+    private fun requestDownloadsFolderAccess() {
+        AlertDialog.Builder(this)
+            .setTitle("اجازه دسترسی به پوشه دانلودها")
+            .setMessage("فقط پوشه‌ای که خودت در انتخاب‌گر اندروید مشخص می‌کنی برای JARVIS قابل خواندن می‌شود. دسترسی به بقیه حافظه گوشی داده نمی‌شود. این اجازه برای پیدا کردن و وارد کردن مدل‌های آفلاین استفاده می‌شود.")
+            .setPositiveButton("انتخاب پوشه Downloads") { _, _ ->
+                try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    startActivityForResult(intent, requestDownloadsAccess)
+                } catch (e: Exception) {
+                    reply("باز کردن انتخاب‌گر پوشه ممکن نشد: ${e.message ?: "خطا"}")
+                }
+            }
+            .setNegativeButton("فعلاً نه", null)
+            .show()
+    }
+
+    private fun showDownloadedOfflineModels() {
+        val raw = prefs.getString(PREF_DOWNLOAD_TREE, null)
+        if (raw.isNullOrBlank()) {
+            requestDownloadsFolderAccess()
+            return
+        }
+        status.text = "در حال بررسی مدل‌های پوشه Downloads…"
+        executor.execute {
+            try {
+                val files = findOfflineModelDocuments(Uri.parse(raw), 4)
+                runOnUiThread {
+                    if (files.isEmpty()) {
+                        AlertDialog.Builder(this)
+                            .setTitle("مدل سازگاری پیدا نشد")
+                            .setMessage("در پوشه انتخاب‌شده فایل GGUF برای هوش محلی یا فایل BIN برای Whisper پیدا نکردم. می‌توانی پوشه دیگری انتخاب کنی یا فایل مدل را جداگانه انتخاب کنی.")
+                            .setPositiveButton("تغییر پوشه") { _, _ -> requestDownloadsFolderAccess() }
+                            .setNegativeButton("بستن", null).show()
+                        return@runOnUiThread
+                    }
+                    val labels = files.map { item ->
+                        val size = if (item.length > 0) String.format(Locale.US, "%.1f MB", item.length / 1048576.0) else "اندازه نامشخص"
+                        "${item.name}  •  $size"
+                    }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("مدل‌های پیدا‌شده در Downloads")
+                        .setItems(labels) { _, which ->
+                            val selected = files[which]
+                            when {
+                                selected.name.endsWith(".gguf", true) -> copyAndLoadLocalModel(selected.uri)
+                                selected.name.endsWith(".bin", true) -> importWhisperModel(selected.uri)
+                                else -> reply("این نوع فایل هنوز توسط موتور آفلاین فعلی پشتیبانی نمی‌شود.")
+                            }
+                        }
+                        .setNegativeButton("بستن", null).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { reply("خواندن پوشه Downloads ناموفق بود: ${e.message ?: "خطا"}") }
+            }
+        }
+    }
+
+    private fun findOfflineModelDocuments(treeUri: Uri, depth: Int): List<ModelDocument> {
+        val found = ArrayList<ModelDocument>()
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        fun walk(parentId: String, remaining: Int) {
+            if (remaining < 0 || found.size >= 40) return
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+                DocumentsContract.Document.COLUMN_SIZE
+            )
+            contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                while (cursor.moveToNext() && found.size < 40) {
+                    val id = cursor.getString(idCol)
+                    val name = cursor.getString(nameCol) ?: ""
+                    val mime = cursor.getString(mimeCol) ?: ""
+                    val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        walk(id, remaining - 1)
+                    } else if (name.endsWith(".gguf", true) || name.endsWith(".bin", true)) {
+                        found.add(ModelDocument(DocumentsContract.buildDocumentUriUsingTree(treeUri, id), name, false, size))
+                    }
+                }
+            }
+        }
+        walk(rootId, depth)
+        return found
+    }
+
     private fun launchExternalModelChooser() {
         val kind = prefs.getString("pending_external_model", "whisper") ?: "whisper"
         val url = if (kind == "qwen") MODEL_URL else WHISPER_MODEL_URL
@@ -1851,6 +1945,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (requestCode == requestLocalModel && resultCode == RESULT_OK) {
             val uri = data?.data
             if (uri != null) copyAndLoadLocalModel(uri) else reply("فایلی انتخاب نشد")
+            return
+        }
+        if (requestCode == requestDownloadsAccess && resultCode == RESULT_OK) {
+            val uri = data?.data
+            if (uri != null) {
+                try {
+                    val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    contentResolver.takePersistableUriPermission(uri, flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    prefs.edit().putString(PREF_DOWNLOAD_TREE, uri.toString()).apply()
+                    reply("دسترسی خواندن پوشه انتخاب‌شده ذخیره شد. حالا می‌توانم مدل‌های آفلاین داخل آن را بررسی کنم.")
+                    showDownloadedOfflineModels()
+                } catch (e: Exception) {
+                    reply("ذخیره اجازه خواندن پوشه ناموفق بود: ${e.message ?: "خطا"}")
+                }
+            }
             return
         }
         if (requestCode == requestDownloadFolder && resultCode == RESULT_OK) {
