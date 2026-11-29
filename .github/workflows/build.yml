@@ -190,7 +190,7 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/jarvis-cert.txt"
           ACTUAL=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/jarvis-cert.txt" | head -n1 | tr '[:upper:]' '[:lower:]')
-          EXPECTED="72f1225db557d20a585429adaebdbe1d4acb60f4a4c05407fd3fbd8c650ad9cb"
+          EXPECTED="1aa67f659f2316427f50c4226b72c94e7c0f096463020cb3e65caa827a836d48"
           test "$ACTUAL" = "$EXPECTED" || { echo "Signing certificate mismatch; refusing to publish APK."; exit 1; }
           echo "Release certificate matches the saved JARVIS 1.7.6 fingerprint."
 
