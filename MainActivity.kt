@@ -271,9 +271,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
             isVerticalScrollBarEnabled = true
             isScrollbarFadingEnabled = false
-            descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
-            isFocusable = true
-            isFocusableInTouchMode = true
+            // The history view must never take keyboard focus away from the message editor.
+            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+            isFocusable = false
+            isFocusableInTouchMode = false
             addView(log, FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT
@@ -327,11 +328,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
             }
         }
-        input.setOnClickListener {
-            input.requestFocus()
-            (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
-                ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        }
+        // Keep EditText's native touch/cursor handling; do not override its click pipeline.
         input.setOnEditorActionListener { _, actionId, event ->
             val sendByIme = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
                 (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN)
@@ -345,9 +342,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             composer.visibility = if (show) View.VISIBLE else View.GONE
             chatToggle.text = if (show) "بستن چت" else "چت"
             if (show) {
-                input.requestFocus()
+                // Wait until the composer is attached and laid out, then give focus only to EditText.
                 input.post {
                     chatScroll.fullScroll(View.FOCUS_DOWN)
+                    input.requestFocus()
+                    input.setSelection(input.text?.length ?: 0)
                     (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
                         ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
                 }
