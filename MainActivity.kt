@@ -627,7 +627,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                     val preview = patch.content.take(1800)
                                     addSelfRepairChatStage("۲/۴ · پیش‌نویس اصلاحیه آماده شد.\nفایل: ${patch.path}\nتوضیح: ${patch.summary}\n\nپیش‌نمایش:\n$preview")
                                     pendingSelfRepairPatch = patch
-                                    addSelfRepairChatStage("۳/۴ · پیش‌نویس آماده است و هنوز چیزی در GitHub تغییر نکرده. اگر اصلاحیه را قبول داری، همین‌جا بنویس «تأیید اصلاحیه». برای لغو بنویس «لغو اصلاحیه».")                                 .show()
+                                    addSelfRepairChatStage("۳/۴ · پیش‌نویس آماده است و هنوز چیزی در GitHub تغییر نکرده. اگر اصلاحیه را قبول داری، همین‌جا بنویس «تأیید اصلاحیه». برای لغو بنویس «لغو اصلاحیه».")
                                 }
                             }
                         } catch (e: Exception) {
