@@ -81,6 +81,60 @@ class SelfRepairEngine(context: Context) {
         return branch
     }
 
+    data class ProposedPatch(val path: String, val summary: String, val content: String)
+
+    /** Uses the configured online AI to draft a complete replacement for one source file. */
+    fun proposeRepair(path: String, task: String, ai: JarvisAgentCore, ref: String = "main"): ProposedPatch {
+        require(task.isNotBlank() && task.length <= 3000) { "شرح مشکل باید بین ۱ تا ۳۰۰۰ نویسه باشد." }
+        require(path.endsWith(".kt") || path.endsWith(".gradle") || path.endsWith(".xml")) {
+            "فعلاً فقط فایل‌های Kotlin، Gradle و XML قابل اصلاح‌اند."
+        }
+        val original = readSource(path, ref)
+        check(original.length <= 14000) { "این فایل برای اصلاح یک‌مرحله‌ای بزرگ است؛ فایل کوچک‌تری انتخاب کن." }
+        val prompt = """
+You are JARVIS Self-Repair, an expert Android/Kotlin engineer.
+Task: ${task.take(3000)}
+Target file: $path
+Repository: ${repository()}
+Rules:
+- Return ONLY one valid JSON object, no markdown fences.
+- Exact schema: {"summary":"short explanation in Persian","file_content":"COMPLETE replacement file content"}
+- file_content must be the entire corrected file, not a diff or partial snippet.
+- Preserve package, existing behavior, public APIs and unrelated features.
+- Do not add dependencies or permissions unless strictly necessary.
+- Do not claim tests were run. Do not modify signing, secrets, CI workflow, or security controls.
+- If the task cannot safely be solved from this file alone, set file_content to an empty string and explain why in summary.
+Current complete source:
+<source>
+$original
+</source>
+""".trimIndent()
+        val raw = ai.askOnline(prompt)
+        val normalized = raw.trim()
+            .removePrefix("```json").removePrefix("```")
+            .removeSuffix("```").trim()
+        val json = try { JSONObject(normalized) } catch (_: Exception) {
+            val start = normalized.indexOf('{')
+            val end = normalized.lastIndexOf('}')
+            require(start >= 0 && end > start) { "هوش مصنوعی خروجی JSON معتبر نداد؛ اصلاحیه ساخته نشد." }
+            JSONObject(normalized.substring(start, end + 1))
+        }
+        val content = json.optString("file_content").trim()
+        val summary = json.optString("summary").trim()
+        check(content.isNotBlank()) { summary.ifBlank { "مدل نتوانست اصلاح امنی تولید کند." } }
+        check(content.length <= 800_000) { "اصلاحیه تولیدشده بیش از حد بزرگ است." }
+        check(content.contains("package ") || path.endsWith(".xml") || path.endsWith(".gradle")) {
+            "خروجی تولیدشده ساختار فایل Kotlin را ندارد."
+        }
+        return ProposedPatch(path, summary.take(1000), content)
+    }
+
+    fun newRepairBranch(): String {
+        val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.US)
+            .format(java.util.Date())
+        return createRepairBranch("jarvis-repair-$stamp")
+    }
+
     /** Writes only to a non-protected repair branch. Call only after explicit user approval. */
     fun writeApprovedFile(branch: String, path: String, content: String, message: String) {
         require(branch.startsWith("jarvis-repair-")) { "فقط شاخه تعمیر مجاز است." }
