@@ -67,6 +67,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var ttsFallbackAttempted = false
     @Volatile private var pendingSpeech: String? = null
     @Volatile private var lastSpeechText: String = ""
+    @Volatile private var lastTtsEvent: String = "هنوز صدایی پخش نشده"
+    @Volatile private var lastTtsError: String = "ندارد"
+    @Volatile private var lastTtsStartAt: Long = 0L
+    @Volatile private var lastTtsDoneAt: Long = 0L
+    @Volatile private var lastTtsAudioPeak: Float = 0f
     private var wakeMode = false
     private val executor = Executors.newSingleThreadExecutor()
     // Keep continuous microphone capture/transcription off the AI/model worker queue.
@@ -335,26 +340,82 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun glass(fill: Int, stroke: Int, radiusDp: Int): android.graphics.drawable.GradientDrawable = android.graphics.drawable.GradientDrawable().apply { setColor(fill); cornerRadius = dp(radiusDp).toFloat(); setStroke(dp(1), stroke) }
     private fun showJarvisSettings() {
         val groups = arrayOf(
-            "🧠 هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین"),
-            "🎙 صدا و گفتار" to arrayOf("انتخاب موتور خروجی صدا", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
-            "📱 گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
-            "💾 پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
-            "🩺 سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی")
+            "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین"),
+            "صدا و گفتار" to arrayOf("انتخاب موتور خروجی صدا", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
+            "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
+            "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
+            "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }),
             arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
-            arrayOf<() -> Unit>({ showPermissionCenter() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
+            arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
             arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() })
         )
-        AlertDialog.Builder(this).setTitle("تنظیمات JARVIS")
-            .setItems(groups.map { it.first }.toTypedArray()) { _, group ->
-                AlertDialog.Builder(this).setTitle(groups[group].first)
-                    .setItems(groups[group].second) { _, item -> actions[group][item].invoke() }
-                    .setNegativeButton("بازگشت") { _, _ -> showJarvisSettings() }
-                    .show()
-            }.setNegativeButton("بستن", null).show()
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(8))
+        }
+        lateinit var dialog: AlertDialog
+        for (g in groups.indices) {
+            val heading = TextView(this).apply {
+                text = groups[g].first
+                textSize = 14f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(Color.rgb(190, 174, 255))
+                setPadding(dp(8), dp(13), dp(8), dp(7))
+            }
+            panel.addView(heading)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = glass(Color.rgb(13, 11, 31), Color.rgb(77, 65, 139), 20)
+                setPadding(dp(9), dp(7), dp(9), dp(7))
+            }
+            for (i in groups[g].second.indices) {
+                val item = groups[g].second[i]
+                val row = Button(this).apply {
+                    text = item
+                    textSize = 13f
+                    isAllCaps = false
+                    gravity = Gravity.CENTER_VERTICAL or Gravity.START
+                    setTextColor(Color.rgb(238, 237, 255))
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    minHeight = dp(46)
+                    minimumHeight = dp(46)
+                    stateListAnimator = null
+                    background = android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(Color.rgb(32, 29, 66), Color.rgb(20, 25, 55))
+                    ).apply {
+                        cornerRadius = dp(13).toFloat()
+                        setStroke(dp(1), Color.rgb(64, 65, 119))
+                    }
+                    setPadding(dp(14), dp(5), dp(12), dp(5))
+                    setOnClickListener {
+                        dialog.dismiss()
+                        actions[g][i].invoke()
+                    }
+                }
+                card.addView(row, LinearLayout.LayoutParams(-1, dp(46)).apply {
+                    topMargin = dp(3)
+                    bottomMargin = dp(3)
+                })
+            }
+            panel.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+        }
+        scroll.addView(panel)
+        dialog = AlertDialog.Builder(this)
+            .setTitle("تنظیمات حرفه‌ای JARVIS")
+            .setView(scroll)
+            .setPositiveButton("بستن", null)
+            .create()
+        dialog.show()
     }
 
     private fun showJarvisDiagnostics(share: Boolean) {
@@ -372,7 +433,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "\nموتور گفتار: " + ttsState + "\nموتور انتخاب‌شده: " + selectedTtsEnginePackage.ifBlank { "پیش‌فرض گوشی" } +
             "\nWhisper: " + whisperState + "\nهوش محلی: " + localState + "\nگوش‌به‌زنگ: " + wake +
             "\nگفتگوی زنده: " + (if (liveModeActive) "فعال" else "خاموش") +
-            "\nتشخیص گفتار: " + (if (androidRecognitionActive || voiceCaptureActive.get()) "در حال اجرا" else "متوقف")
+            "\nتشخیص گفتار: " + (if (androidRecognitionActive || voiceCaptureActive.get()) "در حال اجرا" else "متوقف") +
+            "\nآخرین وضعیت خروجی صدا: " + lastTtsEvent +
+            "\nآخرین خطای موتور صدا: " + lastTtsError +
+            "\nنمونه صوتی تولیدشده توسط موتور: " + (if (lastTtsAudioPeak > 0.01f) "بله" else "ثبت نشده") +
+            "\nآخرین شروع پخش: " + (if (lastTtsStartAt > 0L) java.text.DateFormat.getTimeInstance().format(java.util.Date(lastTtsStartAt)) else "ثبت نشده") +
+            "\nآخرین پایان پخش: " + (if (lastTtsDoneAt > 0L) java.text.DateFormat.getTimeInstance().format(java.util.Date(lastTtsDoneAt)) else "ثبت نشده")
         if (share) {
             val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "گزارش اشکال JARVIS").putExtra(Intent.EXTRA_TEXT, report)
             startActivity(Intent.createChooser(intent, "ارسال گزارش اشکال"))
@@ -448,6 +514,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addLog("شما", message)
         addConversationMessage("user", message)
         handleCommand(message)
+    }
+
+    private fun requestMusicLibraryPermission() {
+        val permission = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED || hasAllFilesAccess()) {
+            reply("دسترسی خواندن فایل‌های صوتی گوشی فعال است.")
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            ActivityCompat.requestPermissions(this, arrayOf(permission), requestMusicPermission)
+        } else {
+            reply("این نسخه اندروید به درخواست مجوز جداگانه نیاز ندارد.")
+        }
     }
 
     private fun showPermissionCenter() {
@@ -2247,6 +2330,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         lastSpeechText = message.trim()
+        lastTtsEvent = "درخواست پخش ارسال شد"
+        lastTtsError = "ندارد"
+        lastTtsAudioPeak = 0f
         if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.SPEAKING)
         val result = try {
             tts.setAudioAttributes(android.media.AudioAttributes.Builder()
@@ -2259,6 +2345,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }, "jarvis_${System.nanoTime()}")
         } catch (_: Exception) { TextToSpeech.ERROR }
         if (result == TextToSpeech.ERROR) {
+            lastTtsEvent = "ارسال درخواست پخش ناموفق بود"
+            lastTtsError = "TextToSpeech.speak returned ERROR"
             if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
             pendingSpeech = lastSpeechText
             fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال تلاش با موتور پیش‌فرض گوشی…")
@@ -2326,9 +2414,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } catch (_: Exception) { }
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
+                    lastTtsEvent = "پخش گفتار شروع شد"
+                    lastTtsStartAt = System.currentTimeMillis()
                     runOnUiThread { if (::orbView.isInitialized) { setJarvisMode(JarvisOrbView.Mode.SPEAKING); orbView.setAudioLevel(0.15f) } }
                 }
                 override fun onDone(utteranceId: String?) {
+                    lastTtsEvent = "پخش گفتار کامل شد"
+                    lastTtsDoneAt = System.currentTimeMillis()
                     runOnUiThread {
                         if (::orbView.isInitialized) { orbView.setAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
                         if (wakePromptPending && activityVisible && !isFinishing) {
@@ -2344,6 +2436,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
                 override fun onError(utteranceId: String?) {
+                    lastTtsEvent = "خطا هنگام پخش گفتار"
+                    lastTtsError = "TTS engine reported playback error"
                     runOnUiThread {
                         if (::orbView.isInitialized) { orbView.setAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
                         pendingSpeech = lastSpeechText
@@ -2366,6 +2460,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 override fun onError(utteranceId: String?, errorCode: Int) {
                     onError(utteranceId)
+                    lastTtsError = "TTS error code: $errorCode"
                 }
                 override fun onAudioAvailable(utteranceId: String?, audio: ByteArray?) {
                     if (audio == null || audio.size < 2) return
@@ -2375,6 +2470,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         sum += sample.toDouble() * sample.toDouble(); count++; i += 2
                     }
                     val level = if (count == 0) 0f else (kotlin.math.sqrt(sum / count) / 12000.0).toFloat().coerceIn(0f, 1f)
+                    lastTtsAudioPeak = maxOf(lastTtsAudioPeak, level)
                     runOnUiThread { if (::orbView.isInitialized) orbView.setAudioLevel(level) }
                 }
             })
