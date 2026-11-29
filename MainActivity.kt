@@ -59,6 +59,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     @Volatile private var androidRecognitionActive = false
     @Volatile private var androidRecognitionStartedAtMs = 0L
+    private var liveRecognitionFailures = 0
     private var ttsReady = false
     private var selectedTtsEnginePackage = ""
     private var ttsFallbackAttempted = false
@@ -997,6 +998,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onResume() {
         super.onResume()
         activityVisible = true
+        prefs.edit().putBoolean("jarvis_activity_visible", true).apply()
         updatePermissionStatus()
         if (::status.isInitialized) {
             val result = prefs.getString("last_automation_result", "").orEmpty()
@@ -1045,6 +1047,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onPause() {
         activityVisible = false
+        prefs.edit().putBoolean("jarvis_activity_visible", false).apply()
         if (wakeReceiverRegistered) {
             try { unregisterReceiver(wakeDetectedReceiver) } catch (_: Exception) {}
             wakeReceiverRegistered = false
@@ -1176,23 +1179,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun startAndroidSpeechRecognition() {
         try {
             speechRecognizer?.destroy()
-            // Use Xiaomi's standard Android recognition service when it is installed.
-            // This binds directly to the service; it does not open Xiaomi settings or another app.
-            val xiaomiRecognizer = if (android.os.Build.VERSION.SDK_INT >= 31) {
-                try {
-                    packageManager.queryIntentServices(
-                        Intent(android.speech.RecognitionService.SERVICE_INTERFACE), PackageManager.MATCH_ALL
-                    ).firstOrNull { service ->
-                        val packageName = service.serviceInfo.packageName.lowercase(Locale.ROOT)
-                        packageName.contains("xiaomi") || packageName.contains("miui") ||
-                            packageName.contains("mibrain")
-                    }?.serviceInfo?.let { android.content.ComponentName(it.packageName, it.name) }
-                } catch (_: Exception) { null }
-            } else null
-            val recognizer = if (xiaomiRecognizer != null && SpeechRecognizer.isRecognitionAvailable(this)) {
-                try { SpeechRecognizer.createSpeechRecognizer(this, xiaomiRecognizer) }
-                catch (_: Exception) { SpeechRecognizer.createSpeechRecognizer(this) }
-            } else SpeechRecognizer.createSpeechRecognizer(this)
+            // Use Android's configured default recognizer. Forcing an OEM-specific
+            // Xiaomi service caused live sessions to stall on some HyperOS builds.
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
             speechRecognizer = recognizer
             androidRecognitionActive = true
             androidRecognitionStartedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -1225,14 +1214,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         androidRecognitionStartedAtMs = 0L
                         destroySpeechRecognizer()
                         if (voiceSessionActive) {
-                            // In live conversation, recover the Android recognizer directly.
-                            // Do not fall into the one-shot Whisper download flow after the first utterance.
+                            liveRecognitionFailures++
                             voiceOrb?.setAudioLevel(0f)
                             setJarvisMode(JarvisOrbView.Mode.IDLE)
-                            speechWatchdog.postDelayed({
-                                if (voiceSessionActive && activityVisible && !isFinishing &&
-                                    !androidRecognitionActive && !voiceCaptureActive.get()) beginListening()
-                            }, 850L)
+                            if (liveRecognitionFailures >= 2 && whisper.isLoaded()) {
+                                // If the system recognizer repeatedly fails, switch to the already
+                                // loaded local Whisper engine instead of retrying the same service forever.
+                                startWhisperFallback()
+                            } else {
+                                speechWatchdog.postDelayed({
+                                    if (voiceSessionActive && activityVisible && !isFinishing &&
+                                        !androidRecognitionActive && !voiceCaptureActive.get()) beginListening()
+                                }, 1100L)
+                            }
                         } else {
                             status.text = "سرویس گفتار اندروید پاسخ نداد؛ تشخیص آفلاین را امتحان می‌کنم…"
                             startWhisperFallback()
@@ -1247,6 +1241,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         androidRecognitionActive = false
                         destroySpeechRecognizer()
                         if (text.length >= 2) {
+                            liveRecognitionFailures = 0
                             if (::orbView.isInitialized) orbView.setAudioLevel(0f)
                             if (!voiceSessionActive) {
                                 addLog("شما", text)
