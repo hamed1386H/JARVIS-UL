@@ -56,6 +56,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
     private var speechRecognizer: SpeechRecognizer? = null
     @Volatile private var androidRecognitionActive = false
+    @Volatile private var interruptionCommandHandled = false
     @Volatile private var liveModeActive = false
     private val liveRestartHandler = Handler(Looper.getMainLooper())
     private var liveRestartRunnable: Runnable? = null
@@ -336,13 +337,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "🧠 هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین"),
             "🎙 صدا و گفتار" to arrayOf("انتخاب موتور خروجی صدا", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
             "📱 گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
-            "💾 پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS")
+            "💾 پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
+            "🩺 سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }),
             arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
-            arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() })
+            arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
+            arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() })
         )
         AlertDialog.Builder(this).setTitle("تنظیمات JARVIS")
             .setItems(groups.map { it.first }.toTypedArray()) { _, group ->
@@ -351,6 +354,41 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     .setNegativeButton("بازگشت") { _, _ -> showJarvisSettings() }
                     .show()
             }.setNegativeButton("بستن", null).show()
+    }
+
+    private fun showJarvisDiagnostics(share: Boolean) {
+        val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        val music = ContextCompat.checkSelfPermission(this, audioPermission) == PackageManager.PERMISSION_GRANTED || hasAllFilesAccess()
+        val whisperState = if (whisper.isLoaded()) "بارگذاری‌شده" else if (whisperModelFile.isFile) "فایل موجود، بارگذاری نشده" else "دانلود نشده"
+        val localState = if (localAi.isLoaded()) "فعال و بارگذاری‌شده" else if (localModelFile.isFile) "فایل موجود، بارگذاری نشده" else "مدل دانلود نشده"
+        val ttsState = if (!::tts.isInitialized) "ساخت‌نشده" else if (ttsReady) "آماده" else "آماده نیست"
+        val wake = if (prefs.getBoolean("wake_mode_enabled", false)) "فعال (سرویس نیازمند بررسی)" else "خاموش"
+        val report = "گزارش سلامت JARVIS 1.7.3\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+            "\nاندروید: " + android.os.Build.VERSION.RELEASE + " / API " + android.os.Build.VERSION.SDK_INT +
+            "\nمیکروفون: " + (if (mic) "مجوز داده شده" else "مجوز داده نشده") +
+            "\nدسترسی موسیقی: " + (if (music) "موجود" else "موجود نیست") +
+            "\nموتور گفتار: " + ttsState + "\nموتور انتخاب‌شده: " + selectedTtsEnginePackage.ifBlank { "پیش‌فرض گوشی" } +
+            "\nWhisper: " + whisperState + "\nهوش محلی: " + localState + "\nگوش‌به‌زنگ: " + wake +
+            "\nگفتگوی زنده: " + (if (liveModeActive) "فعال" else "خاموش") +
+            "\nتشخیص گفتار: " + (if (androidRecognitionActive || voiceCaptureActive.get()) "در حال اجرا" else "متوقف")
+        if (share) {
+            val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "گزارش اشکال JARVIS").putExtra(Intent.EXTRA_TEXT, report)
+            startActivity(Intent.createChooser(intent, "ارسال گزارش اشکال"))
+        } else {
+            AlertDialog.Builder(this).setTitle("گزارش سلامت JARVIS").setMessage(report)
+                .setPositiveButton("ارسال گزارش") { _, _ -> showJarvisDiagnostics(true) }
+                .setNeutralButton("کپی") { _, _ ->
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("JARVIS diagnostics", report))
+                    status.text = "گزارش کپی شد"
+                }.setNegativeButton("بستن", null).show()
+        }
+    }
+
+    private fun testPersianSpeech() {
+        if (!::tts.isInitialized || !ttsReady) reply("موتور گفتار فارسی آماده نیست؛ گزارش سلامت را بررسی کن.")
+        else speak("سلام. صدای فارسی جارویس در حال آزمایش است.")
     }
 
     private fun showAboutJarvis() {
@@ -665,6 +703,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } else SpeechRecognizer.createSpeechRecognizer(this)
             speechRecognizer = recognizer
             androidRecognitionActive = true
+            interruptionCommandHandled = false
             setJarvisMode(JarvisOrbView.Mode.LISTENING)
             status.text = "در حال گوش‌دادن؛ فارسی صحبت کن…"
             recognizer.setRecognitionListener(object : RecognitionListener {
@@ -716,7 +755,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         }
                     }
                 }
-                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    if (partial.length >= 5 && liveModeActive && ::tts.isInitialized && tts.isSpeaking && !interruptionCommandHandled) {
+                        val normalized = normalize(partial)
+                        val clearInterrupt = normalized.contains("جارویس") ||
+                            (isMusicPlayRequest(normalized) && (normalized.contains("یه آهنگ") || normalized.contains("یه چیزی") || normalized.contains("موزیک")))
+                        if (clearInterrupt) {
+                            interruptionCommandHandled = true
+                            runOnUiThread {
+                                if (!liveModeActive || isFinishing) return@runOnUiThread
+                                try { tts.stop() } catch (_: Exception) {}
+                                androidRecognitionActive = false
+                                destroySpeechRecognizer()
+                                setJarvisMode(JarvisOrbView.Mode.THINKING)
+                                addLog("شما", partial)
+                                addConversationMessage("user", partial)
+                                handleCommand(partial)
+                            }
+                        }
+                    }
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -1440,7 +1499,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val hasMusic = listOf("آهنگ", "اهنگ", "موزیک", "موسیقی", "ترانه").any { q.contains(it) }
         val hasPlay = listOf("بذار", "بزار", "بذارم", "بزارم", "پخش", "پخش کن", "اجرا", "پلی", "play", "گوش بدیم", "گوش کنیم", "بزن", "شروع کن").any { q.contains(it) }
         val impliedMusic = (q.contains("حال کنیم") || q.contains("حال بده") || q.contains("حوصلم سر رفته") ||
-            q.contains("یه چیزی") || q.contains("یک چیزی")) && hasPlay
+            q.contains("خستم") || q.contains("خسته ام") || q.contains("خسته‌ام") ||
+            q.contains("یه چیزی") || q.contains("یک چیزی") || q.contains("یه موزیک") || q.contains("یه آهنگ")) && hasPlay
         return (hasMusic || impliedMusic) && hasPlay &&
             !q.contains("بعدی") && !q.contains("قبلی") && !q.contains("متوقف") && !q.contains("قطع")
     }
@@ -2199,6 +2259,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (result == TextToSpeech.ERROR) {
             if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
             status.text = "پخش صدا ناموفق بود؛ موتور و صدای فارسی گوشی را بررسی کن."
+        } else if (liveModeActive && activityVisible) {
+            scheduleLiveRestart()
         }
     }
 
