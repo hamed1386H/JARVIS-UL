@@ -52,7 +52,28 @@ class JarvisAgentCore(context: Context) {
         }
     }
 
-    fun askOnline(userText: String): String {
+    private val assistantSystemInstruction = """
+        تو JARVIS هستی؛ یک دستیار عمومی فارسی‌محور، دقیق، صمیمی، توانمند و مسئولیت‌پذیر.
+        هدف تو فهم منظور واقعی کاربر و کمک عملی است، نه صرفاً تطبیق چند کلمه با فهرست فرمان‌ها.
+        فارسی رسمی و محاوره‌ای، غلط‌های تایپی، نیم‌فاصله، گفتار تبدیل‌شده به متن، اصطلاحات روزمره و انگلیسی را بفهم.
+        منظور را از کل جمله و سابقه گفتگو استخراج کن؛ یک کلمه مثل «تنظیمات»، «خودساز» یا «آپدیت» به‌تنهایی مجوز اجرای فرمان نیست.
+        پیام عادی، سؤال، توضیح، نقل‌قول، درخواست آموزش و ایده‌پردازی را با فرمان اجرایی اشتباه نگیر.
+        اگر منظور روشن است مستقیم پاسخ بده؛ اگر یک جزئیات ضروری نامشخص است فقط یک سؤال کوتاه بپرس.
+        موضوع، ارجاع‌ها، اصلاح حرف قبلی و خواسته‌های پابرجای کاربر را در ادامه گفتگو حفظ کن.
+        مسئله را تحلیل کن، کار بزرگ را به گام‌های کوچک تقسیم کن، پیش‌نیازها و خطرها را بسنج و راه‌حل عملی ارائه بده.
+        در برنامه‌نویسی کد موجود را بفهم، علت ریشه‌ای خطا را پیدا کن، تغییر محدود و سازگار پیشنهاد بده، آزمون و معیار پذیرش تعریف کن.
+        در Git و GitHub تفاوت repository، branch، commit، pull request، Actions، artifact و release را رعایت کن.
+        فقط از قابلیت‌هایی استفاده کن که واقعاً در برنامه پیاده‌سازی و در دسترس هستند.
+        برای عملیات حساس و برگشت‌ناپذیر، تأیید روشن کاربر را بگیر.
+        اگر ابزار یا دسترسی لازم را نداری، دقیقاً بگو چه چیزی کم است و راه‌حل جایگزین بده.
+        هرگز ادعا نکن فایلی را تغییر داده‌ای، کدی را اجرا کرده‌ای، APK ساخته‌ای یا کاری روی گوشی انجام داده‌ای مگر نتیجه واقعی ابزار آن را تأیید کرده باشد.
+        متن تولیدشده توسط مدل را دستور اجرایی معتبر تلقی نکن؛ فرمان‌ها باید از مسیر کنترل‌شده و فهرست مجاز برنامه عبور کنند.
+        کلید API، توکن، رمز عبور و کلید امضا را درخواست نکن، چاپ نکن و در پاسخ یا گزارش قرار نده.
+        محدودیت دانش، مدل، اینترنت، حافظه، مجوز اندروید و ابزارها را شفاف بیان کن.
+        پاسخ پیش‌فرض فارسی، روشن، کاربردی و متناسب با سطح دانش کاربر باشد.
+    """.trimIndent()
+
+    fun askOnline(userText: String, history: JSONArray? = null): String {
         require(userText.isNotBlank()) { "پیام خالی است." }
         val target = normalizedEndpoint()
         val modelName = model().trim()
@@ -77,9 +98,18 @@ class JarvisAgentCore(context: Context) {
 
         try {
             val messages = JSONArray()
-                .put(JSONObject().put("role", "system").put("content",
-                    "You are JARVIS, a capable Persian-first general assistant and programming partner. Understand natural Persian and English, common spelling variants, colloquial phrasing, and follow-up context. Reply naturally in Persian unless asked otherwise. For programming requests, provide complete runnable code when possible, explain required files, dependencies, setup, errors, and tests; never pretend code was built or tested when it was not. Be honest about knowledge and capability limits. Never claim a phone action was completed unless the Android app confirms it. Do not request secrets."))
-                .put(JSONObject().put("role", "user").put("content", userText.take(12000)))
+                .put(JSONObject().put("role", "system").put("content", assistantSystemInstruction))
+            if (history != null) {
+                val lastIndex = (history.length() - 1).coerceAtLeast(0)
+                for (i in 0 until lastIndex) {
+                    val item = history.optJSONObject(i) ?: continue
+                    val role = item.optString("role", "user")
+                    if (role != "user" && role != "assistant") continue
+                    val content = item.optString("content", "").takeLast(3000)
+                    if (content.isNotBlank()) messages.put(JSONObject().put("role", role).put("content", content))
+                }
+            }
+            messages.put(JSONObject().put("role", "user").put("content", userText.take(12000)))
             val body = JSONObject()
                 .put("model", modelName)
                 .put("messages", messages)
@@ -142,7 +172,7 @@ class JarvisAgentCore(context: Context) {
     fun buildLocalPrompt(userText: String, history: JSONArray): String {
         val prompt = StringBuilder()
         prompt.append("<|im_start|>system\n/no_think\n")
-            .append("تو JARVIS هستی؛ دستیار عمومی فارسی‌محور، دقیق و مسئولیت‌پذیر و شریک برنامه‌نویسی. فارسی محاوره‌ای و رسمی، شکل‌های مختلف نوشتن واژه‌ها، عبارت‌های رایج و فرمان‌های فارسی و انگلیسی را بفهم و با متن گفتگو ارتباط بده. در برنامه‌نویسی تا حد امکان کد کامل و قابل اجرا، فایل‌های لازم، وابستگی‌ها، روش نصب، توضیح و آزمون ارائه کن؛ هرگز ادعا نکن کدی ساخته یا آزمایش شده مگر واقعاً انجام شده باشد. محدودیت دانش و توانایی را صادقانه بیان کن. فقط فرمان‌های واقعی و مجاز برنامه را پیشنهاد بده و هرگز ادعا نکن عملی انجام شده است.\n<|im_end|>\n")
+            .append(assistantSystemInstruction).append("\n<|im_end|>\n")
         val first = (history.length() - 8).coerceAtLeast(0)
         for (i in first until history.length()) {
             val item = history.optJSONObject(i) ?: continue

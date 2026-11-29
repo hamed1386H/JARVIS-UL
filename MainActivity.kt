@@ -1963,16 +1963,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     // Route self-build requests before generic settings/app commands. Long prompts often
     // contain the word "تنظیمات"; they must never fall through to ACTION_SETTINGS.
+    // Open the self-repair configuration only for an explicit, standalone settings command.
+    // Only an exact, standalone settings phrase may open the self-repair configuration; all other text stays in chat.
     private fun isSelfBuildRequest(q: String): Boolean {
-        val markers = listOf(
-            "خودساز", "خودسازی", "خودترمیم", "خود ترمیم", "خودت رو بساز",
-            "خودت را بساز", "خودتو بساز", "خودت رو ارتقا", "خودت را ارتقا",
-            "کدهای خودت", "سورس خودت", "برنامه نویسی خودت", "برنامه‌نویسی خودت",
-            "خودت رو بررسی", "خودت را بررسی", "از صفر بساز", "از اول بساز",
-            "بازسازی پروژه", "ساخت کامل پروژه", "self build", "self-build",
-            "self repair", "self-repair"
+        val explicitSettingsCommands = setOf(
+            normalize("باز کردن مرکز خودساز"),
+            normalize("مرکز خودساز"),
+            normalize("تنظیمات خودساز"),
+            normalize("باز کردن تنظیمات خودترمیم"),
+            normalize("تنظیم اتصال گیت هاب"),
+            normalize("ورود به مرکز برنامه نویسی و خودترمیم جارویس")
         )
-        return markers.any { q.contains(normalize(it)) }
+        return q in explicitSettingsCommands
     }
 
     private fun handleCommand(raw: String) {
@@ -2649,9 +2651,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 val answer = if (onlineConfigured) {
                     try {
-                        agentCore.askOnline(
-                            "تاریخچه کوتاه گفتگو:\\n$historyText\\nپیام جدید کاربر:\\n${prompt.take(4000)}"
-                        ).trim()
+                        agentCore.askOnline(prompt.take(4000), conversation).trim()
                     } catch (onlineError: Exception) {
                         if (!localEnabled || !localAi.isLoaded()) throw onlineError
                         runOnUiThread { status.text = "اتصال آنلاین ناموفق؛ تلاش با مدل محلی…" }
