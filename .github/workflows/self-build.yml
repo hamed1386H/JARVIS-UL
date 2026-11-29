@@ -81,7 +81,7 @@ jobs:
             raise SystemExit('Manifest root element not found')
           missing = [line for line in additions if line.split('"')[1] not in s]
           if missing:
-            s = s[:root.end()] + '\\n' + '\\n'.join(missing) + s[root.end():]
+            s = s[:root.end()] + '\n' + '\n'.join(missing) + s[root.end():]
           if 'android:icon="@mipmap/ic_launcher"' not in s:
             s = s.replace('<application', '<application android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"', 1)
           provider = '''        <provider android:name="androidx.core.content.FileProvider" android:authorities="com.chtai.assistant.fileprovider" android:exported="false" android:grantUriPermissions="true">\n            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/jarvis_update_file_paths" />\n        </provider>\n'''
