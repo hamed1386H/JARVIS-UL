@@ -274,9 +274,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
             isFocusable = true
             isFocusableInTouchMode = true
-            addView(log, ScrollView.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+            addView(log, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
             ))
             // Keep vertical swipe gestures owned by the chat history.
             setOnTouchListener { view, event ->
@@ -603,15 +603,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         statusText.text = "ابتدا GitHub token را ذخیره کن."
                         return@setOnClickListener
                     }
-                    statusText.text = "در حال خواندن سورس پروژه…"
+                    dialog.dismiss()
+                    addSelfRepairChatStage("۱/۳ · اتصال GitHub برقرار شد؛ در حال خواندن ساختار مخزن و فایل‌های سورس…")
                     executor.execute {
                         try {
                             val snapshot = selfRepair.inspectSource()
                             val summary = "اتصال موفق\nشاخه پایه: ${snapshot.branch}\nفایل‌های قابل بررسی: ${snapshot.files.size}\n\nنمونه فایل‌ها:\n" +
                                 snapshot.files.take(24).joinToString("\n") { "• ${it.path}" }
-                            runOnUiThread { if (!isFinishing) statusText.text = summary }
+                            runOnUiThread {
+                                if (!isFinishing) addSelfRepairChatStage("۲/۳ · بررسی سورس کامل شد.\n$summary")
+                            }
                         } catch (e: Exception) {
-                            runOnUiThread { if (!isFinishing) statusText.text = "بررسی ناموفق: ${e.message ?: "خطای ناشناخته"}" }
+                            runOnUiThread { if (!isFinishing) addSelfRepairChatStage("بررسی GitHub ناموفق بود: ${e.message ?: "خطای ناشناخته"}") }
                         }
                     }
                 } catch (e: Exception) {
@@ -634,35 +637,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         statusText.text = "مسیر فایل و شرح مشکل را وارد کن."
                         return@setOnClickListener
                     }
-                    proposeButton.isEnabled = false
-                    statusText.text = "در حال خواندن فایل و درخواست اصلاح از هوش مصنوعی…"
+                    dialog.dismiss()
+                    addSelfRepairChatStage("۱/۴ · فایل $path خوانده می‌شود و درخواست تحلیل به هوش مصنوعی ارسال شد…")
                     executor.execute {
                         try {
                             val patch = selfRepair.proposeRepair(path, task, agentCore)
                             runOnUiThread {
-                                if (isFinishing || !dialog.isShowing) return@runOnUiThread
-                                proposeButton.isEnabled = true
-                                val preview = patch.content.take(2600)
-                                AlertDialog.Builder(this)
-                                    .setTitle("پیش‌نمایش اصلاحیه")
-                                    .setMessage("فایل: ${patch.path}\n\nتوضیح هوش مصنوعی:\n${patch.summary}\n\nپیش‌نمایش کد:\n${preview}${if (patch.content.length > preview.length) "\n… ادامه فایل در اصلاحیه کامل ثبت می‌شود." else ""}\n\nفقط در صورت تأیید، فایل تغییر می‌کند و ساخت APK آغاز می‌شود.")
-                                    .setNegativeButton("رد اصلاحیه", null)
-                                    .setPositiveButton("تأیید، ثبت و ساخت APK") { _, _ ->
-                                        statusText.text = "در حال ایجاد شاخه امن و ثبت اصلاحیه…"
-                                        proposeButton.isEnabled = false
-                                        executor.execute {
-                                            try {
-                                                val repairBranch = selfRepair.newRepairBranch()
-                                                selfRepair.writeApprovedFile(repairBranch, patch.path, patch.content,
-                                                    "JARVIS self-repair: ${patch.path}")
-                                                selfRepair.startBuild(repairBranch)
-                                                runOnUiThread {
-                                                    if (!isFinishing) {
-                                                        statusText.text = "اصلاحیه در شاخه $repairBranch ثبت شد و ساخت APK شروع شد. انتشار شاخه اصلی انجام نشده است."
-                                                        proposeButton.isEnabled = true
-                                                    }
-                                                }
-                                            } catch (e: Exception) {
+                                if (isFinishing) return@runOnUiThread
+                                val preview = patch.content.take(1800)
+                                addSelfRepairChatStage("۲/۴ · اصلاحیه آماده شد.\nفایل: ${patch.path}\nتوضیح: ${patch.summary}\n\nپیش‌نمایش کد:\n$preview")
+                                addSelfRepairChatStage("برای ثبت اصلاحیه و شروع ساخت، تأیید جداگانه لازم است؛ هنوز هیچ تغییری در GitHub ثبت نشده است.")
+                            }
+                        } catch (e: Exception) {
                                                 runOnUiThread {
                                                     if (!isFinishing) {
                                                         statusText.text = "ثبت یا ساخت ناموفق بود: ${e.message ?: "خطای ناشناخته"}"
@@ -677,7 +663,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             runOnUiThread {
                                 if (!isFinishing) {
                                     proposeButton.isEnabled = true
-                                    statusText.text = "تولید اصلاحیه ناموفق بود: ${e.message ?: "خطای ناشناخته"}"
+                                    addSelfRepairChatStage("تولید اصلاحیه ناموفق بود: ${e.message ?: "خطای ناشناخته"}")
                                 }
                             }
                         }
@@ -771,6 +757,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setPadding(dp(8), dp(5), dp(8), dp(5))
         contentDescription = content
         setOnClickListener { action() }
+    }
+
+    private fun addSelfRepairChatStage(message: String) {
+        if (::chatScroll.isInitialized) (chatScroll.parent as? View)?.visibility = View.VISIBLE
+        if (::input.isInitialized) (input.parent as? View)?.visibility = View.VISIBLE
+        addLog("JARVIS · خودساز", message)
+        if (::chatScroll.isInitialized) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun addLog(who: String, message: String) {
