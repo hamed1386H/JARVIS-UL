@@ -65,11 +65,36 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun selectedTtsMode(): String = prefs.getString("tts_engine_mode", "device") ?: "device"
     private fun findAvaCoreTtsPackage(): String? {
         return try {
-            packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.MATCH_ALL)
-                .firstOrNull { item ->
-                    item.serviceInfo.name.contains("AvaTtsService", ignoreCase = true) ||
-                        item.serviceInfo.packageName.contains("avacore", ignoreCase = true)
-                }?.serviceInfo?.packageName
+            val services = packageManager.queryIntentServices(
+                Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE),
+                PackageManager.MATCH_ALL
+            )
+            // Prefer the engine explicitly selected by the user in Android's TTS settings.
+            // AvaCore may publish a localized app label and a service class name that does
+            // not contain "AvaTtsService", so package-name-only matching is insufficient.
+            val systemDefault = Settings.Secure.getString(contentResolver, "tts_default_synth").orEmpty()
+            val defaultService = services.firstOrNull {
+                it.serviceInfo.packageName == systemDefault
+            }
+            if (defaultService != null) {
+                val appLabel = try {
+                    packageManager.getApplicationLabel(defaultService.serviceInfo.applicationInfo).toString()
+                } catch (_: Exception) { "" }
+                val serviceName = defaultService.serviceInfo.name
+                if (appLabel.contains("ava", ignoreCase = true) ||
+                    appLabel.contains("آوا", ignoreCase = true) ||
+                    serviceName.contains("AvaTtsService", ignoreCase = true) ||
+                    systemDefault.contains("avacore", ignoreCase = true)
+                ) return defaultService.serviceInfo.packageName
+            }
+            services.firstOrNull { item ->
+                item.serviceInfo.name.contains("AvaTtsService", ignoreCase = true) ||
+                    item.serviceInfo.packageName.contains("avacore", ignoreCase = true) ||
+                    try {
+                        val label = packageManager.getApplicationLabel(item.serviceInfo.applicationInfo).toString()
+                        label.contains("AvaCore", ignoreCase = true) || label.contains("آوا", ignoreCase = true)
+                    } catch (_: Exception) { false }
+            }?.serviceInfo?.packageName
         } catch (_: Exception) { null }
     }
     private fun preferredDeviceTtsPackage(): String {
