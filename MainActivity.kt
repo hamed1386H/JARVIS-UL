@@ -54,6 +54,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var tts: TextToSpeech
     private var speechRecognizer: SpeechRecognizer? = null
     @Volatile private var androidRecognitionActive = false
+    @Volatile private var liveModeActive = false
+    private val liveRestartHandler = Handler(Looper.getMainLooper())
+    private var liveRestartRunnable: Runnable? = null
     private val recognitionTimeoutHandler = Handler(Looper.getMainLooper())
     private var recognitionTimeoutRunnable: Runnable? = null
     private var ttsReady = false
@@ -134,17 +137,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         wakeMode = prefs.getBoolean("wake_mode_enabled", false)
-        // Prefer Xiaomi's installed TTS engine silently; fall back to Google, then the system default.
-        val ttsEngines = try {
-            packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), 0)
-                .map { it.serviceInfo.packageName }.distinct()
+        // Honor the saved engine, and discover AvaCore using both its package ID and service label.
+        val ttsServices = try {
+            packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.MATCH_ALL)
         } catch (_: Exception) { emptyList() }
-        val preferredTtsEngine = ttsEngines.firstOrNull {
-            val name = it.lowercase(Locale.ROOT)
-            name.contains("xiaomi") || name.contains("miui") || name.contains("mibrain")
-        } ?: ttsEngines.firstOrNull { it == "com.google.android.tts" }
-          ?: ttsEngines.firstOrNull()
+        fun engineText(info: android.content.pm.ServiceInfo): String =
+            (info.packageName + " " + info.loadLabel(packageManager).toString()).lowercase(Locale.ROOT)
+        val savedEngine = prefs.getString("tts_engine_package", "").orEmpty()
+        val preferredService = ttsServices.firstOrNull { it.serviceInfo.packageName == savedEngine }
+            ?: ttsServices.firstOrNull { engineText(it.serviceInfo).contains("avacore") || engineText(it.serviceInfo).contains("ava core") || engineText(it.serviceInfo).contains("آوا کور") }
+            ?: ttsServices.firstOrNull { engineText(it.serviceInfo).contains("xiaomi") || engineText(it.serviceInfo).contains("miui") || engineText(it.serviceInfo).contains("mibrain") }
+            ?: ttsServices.firstOrNull { it.serviceInfo.packageName == "com.google.android.tts" }
+            ?: ttsServices.firstOrNull()
+        val preferredTtsEngine = preferredService?.serviceInfo?.packageName
         selectedTtsEnginePackage = preferredTtsEngine.orEmpty()
+        if (selectedTtsEnginePackage.isNotBlank()) prefs.edit().putString("tts_engine_package", selectedTtsEnginePackage).apply()
         tts = if (preferredTtsEngine.isNullOrBlank()) TextToSpeech(this, this)
             else TextToSpeech(this, this, preferredTtsEngine)
         restoreConversation()
@@ -194,7 +201,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         })
         val orbStage = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
         orbView = JarvisOrbView(this)
-        orbView.setOnClickListener { beginListening() }
+        orbView.setOnClickListener { toggleLiveMode() }
         orbStage.addView(orbView, FrameLayout.LayoutParams(-1, -1))
         root.addView(orbStage, LinearLayout.LayoutParams(-1, 0, 1f))
         status = TextView(this).apply {
@@ -275,7 +282,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val bottomControls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         bottomControls.addView(chatToggle, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
-        bottomControls.addView(actionButton("🎙", "شروع صحبت با میکروفون") { beginListening() }, LinearLayout.LayoutParams(0, dp(52), 1f))
+        bottomControls.addView(actionButton("🎙", "شروع یا توقف گفتگوی زنده") { toggleLiveMode() }, LinearLayout.LayoutParams(0, dp(52), 1f))
         root.addView(bottomControls)
         setContentView(root)
     }
@@ -571,6 +578,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onPause() {
         activityVisible = false
+        liveModeActive = false
+        cancelLiveRestart()
         if (wakeReceiverRegistered) {
             try { unregisterReceiver(wakeDetectedReceiver) } catch (_: Exception) {}
             wakeReceiverRegistered = false
@@ -580,6 +589,37 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             destroySpeechRecognizer()
         }
         super.onPause()
+    }
+
+    private fun toggleLiveMode() {
+        if (liveModeActive) {
+            liveModeActive = false
+            cancelLiveRestart()
+            androidRecognitionActive = false
+            destroySpeechRecognizer()
+            setJarvisMode(JarvisOrbView.Mode.IDLE)
+            status.text = "گفتگوی زنده متوقف شد"
+            return
+        }
+        liveModeActive = true
+        status.text = "گفتگوی زنده فعال شد؛ صحبت کن…"
+        beginListening()
+    }
+
+    private fun cancelLiveRestart() {
+        liveRestartRunnable?.let { liveRestartHandler.removeCallbacks(it) }
+        liveRestartRunnable = null
+    }
+
+    private fun scheduleLiveRestart() {
+        if (!liveModeActive || !activityVisible || isFinishing) return
+        cancelLiveRestart()
+        liveRestartRunnable = Runnable {
+            if (liveModeActive && activityVisible && !isFinishing && !androidRecognitionActive && !voiceCaptureActive.get()) {
+                beginListening()
+            }
+        }
+        liveRestartHandler.postDelayed(liveRestartRunnable!!, 450L)
     }
 
     private fun beginListening() {
@@ -2011,6 +2051,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             wakePromptPending = false
                             wakeCommandInProgress = true
                             beginListening()
+                        } else if (liveModeActive && activityVisible && !isFinishing) {
+                            scheduleLiveRestart()
                         } else if (wakeMode && activityVisible && !isFinishing) {
                             wakeCommandInProgress = false
                             startWakeServiceNow()
@@ -2025,6 +2067,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             wakePromptPending = false
                             wakeCommandInProgress = true
                             beginListening()
+                        } else if (liveModeActive && activityVisible && !isFinishing) {
+                            scheduleLiveRestart()
                         } else if (wakeMode && activityVisible && !isFinishing) {
                             wakeCommandInProgress = false
                             startWakeServiceNow()
@@ -2086,6 +2130,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             try { unregisterReceiver(wakeDetectedReceiver) } catch (_: Exception) {}
             wakeReceiverRegistered = false
         }
+        liveModeActive = false
+        cancelLiveRestart()
         androidRecognitionActive = false
         destroySpeechRecognizer()
         if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
