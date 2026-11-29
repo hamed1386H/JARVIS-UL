@@ -67,11 +67,11 @@ jobs:
                       <action android:name="android.intent.action.TTS_SERVICE" />
                   </intent>''')
           if missing:
-              block = '\\n'.join(missing)
+              block = '\n'.join(missing)
               if '<queries>' in s:
-                  s = s.replace('<queries>', '<queries>\\n' + block, 1)
+                  s = s.replace('<queries>', '<queries>\n' + block, 1)
               else:
-                  s = s.replace('</manifest>', '    <queries>\\n' + block + '\\n    </queries>\\n</manifest>')
+                  s = s.replace('</manifest>', '    <queries>\n' + block + '\n    </queries>\n</manifest>')
               p.write_text(s)
           PY
 
