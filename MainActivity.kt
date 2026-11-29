@@ -63,6 +63,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var selectedTtsEnginePackage = ""
     private var ttsFallbackAttempted = false
     private fun selectedTtsMode(): String = prefs.getString("tts_engine_mode", "device") ?: "device"
+    // JARVIS 1.6.7: resolve the AvaCore provider selected in Android TTS settings.
     private fun findAvaCoreTtsPackage(): String? {
         return try {
             val services = packageManager.queryIntentServices(
