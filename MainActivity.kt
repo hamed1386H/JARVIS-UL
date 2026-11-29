@@ -93,6 +93,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val maxHistoryMessages = 12
     private val localAi = LocalAiEngine()
     private val agentCore by lazy { JarvisAgentCore(this) }
+    private val selfRepair by lazy { SelfRepairEngine(this) }
     private val whisper = WhisperEngine()
     private val requestWhisperModel = 106
     private val requestDownloadFolder = 108
@@ -427,14 +428,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
-            "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی")
+            "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
+            "خودترمیم و خودارتقایی" to arrayOf("ورود به مرکز برنامه‌نویسی و خودترمیم JARVIS")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }),
             arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
-            arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() })
+            arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() }),
+            arrayOf<() -> Unit>({ showSelfRepairConsole() })
         )
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -498,6 +501,86 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setView(scroll)
             .setPositiveButton("بستن", null)
             .create()
+        dialog.show()
+    }
+
+
+    private fun showSelfRepairConsole() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(4))
+        }
+        val intro = TextView(this).apply {
+            text = "خودترمیم JARVIS می‌تواند سورس پروژه را بخواند و اصلاحات را فقط در شاخه جداگانه ثبت کند. ساخت APK از گردش‌کار GitHub انجام می‌شود؛ کلید امضای انتشار داخل گوشی یا APK قرار نمی‌گیرد."
+            textSize = 13f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, 0, 0, dp(12))
+        }
+        val repo = EditText(this).apply {
+            hint = "owner/repository"
+            setSingleLine(true)
+            setText(selfRepair.repository())
+        }
+        val token = EditText(this).apply {
+            hint = "GitHub token با دسترسی Contents و Actions"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val statusText = TextView(this).apply {
+            text = if (selfRepair.isConfigured()) "اتصال GitHub ذخیره شده است." else "برای شروع، دسترسی GitHub را وارد کن."
+            textSize = 12f
+            setTextColor(Color.rgb(190, 174, 255))
+            setPadding(0, dp(10), 0, dp(4))
+        }
+        panel.addView(intro)
+        panel.addView(repo)
+        panel.addView(token)
+        panel.addView(statusText)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("خودترمیم و خودارتقایی")
+            .setView(panel)
+            .setPositiveButton("ذخیره امن", null)
+            .setNeutralButton("بررسی سورس", null)
+            .setNegativeButton("بستن", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    selfRepair.saveConfiguration(repo.text.toString(), token.text.toString())
+                    token.setText("")
+                    statusText.text = "دسترسی با رمزنگاری Android Keystore ذخیره شد."
+                } catch (e: Exception) {
+                    statusText.text = e.message ?: "ذخیره تنظیمات ناموفق بود."
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                try {
+                    if (token.text.isNotBlank()) selfRepair.saveConfiguration(repo.text.toString(), token.text.toString())
+                    else if (repo.text.toString().trim() != selfRepair.repository()) {
+                        statusText.text = "ابتدا تنظیمات را ذخیره کن."
+                        return@setOnClickListener
+                    }
+                    token.setText("")
+                    if (!selfRepair.isConfigured()) {
+                        statusText.text = "ابتدا GitHub token را وارد و ذخیره کن."
+                        return@setOnClickListener
+                    }
+                    statusText.text = "در حال اتصال و خواندن فهرست سورس…"
+                    executor.execute {
+                        try {
+                            val snapshot = selfRepair.inspectSource()
+                            val summary = "اتصال موفق\nشاخه پایه: ${snapshot.branch}\nتعداد فایل‌های قابل بررسی: ${snapshot.files.size}\n\nنمونه فایل‌ها:\n" +
+                                snapshot.files.take(18).joinToString("\n") { "• ${it.path}" }
+                            runOnUiThread { if (!isFinishing) statusText.text = summary }
+                        } catch (e: Exception) {
+                            runOnUiThread { if (!isFinishing) statusText.text = "بررسی ناموفق: ${e.message ?: "خطای ناشناخته"}" }
+                        }
+                    }
+                } catch (e: Exception) {
+                    statusText.text = e.message ?: "خطا در تنظیم اتصال"
+                }
+            }
+        }
         dialog.show()
     }
 
