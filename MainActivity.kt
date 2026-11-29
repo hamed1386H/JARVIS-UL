@@ -66,6 +66,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var selectedTtsEnginePackage = ""
     private var ttsFallbackAttempted = false
     @Volatile private var pendingSpeech: String? = null
+    @Volatile private var lastSpeechText: String = ""
     private var wakeMode = false
     private val executor = Executors.newSingleThreadExecutor()
     // Keep continuous microphone capture/transcription off the AI/model worker queue.
@@ -2245,6 +2246,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "در انتظار آماده‌شدن صدای فارسی…"
             return
         }
+        lastSpeechText = message.trim()
         if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.SPEAKING)
         val result = try {
             tts.setAudioAttributes(android.media.AudioAttributes.Builder()
@@ -2258,7 +2260,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) { TextToSpeech.ERROR }
         if (result == TextToSpeech.ERROR) {
             if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
-            status.text = "پخش صدا ناموفق بود؛ موتور و صدای فارسی گوشی را بررسی کن."
+            pendingSpeech = lastSpeechText
+            fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال تلاش با موتور پیش‌فرض گوشی…")
         } else if (liveModeActive && activityVisible) {
             scheduleLiveRestart()
         }
@@ -2343,7 +2346,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onError(utteranceId: String?) {
                     runOnUiThread {
                         if (::orbView.isInitialized) { orbView.setAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
-                        status.text = "موتور گفتار نتوانست صدا را پخش کند؛ صدای فارسی گوشی را بررسی کن."
+                        pendingSpeech = lastSpeechText
+                        if (!ttsFallbackAttempted && selectedTtsEnginePackage.isNotBlank()) {
+                            fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال تغییر موتور…")
+                        } else {
+                            status.text = "موتور گفتار نتوانست صدا را پخش کند؛ گزارش سلامت را بررسی کن."
+                        }
                         if (wakePromptPending && activityVisible && !isFinishing) {
                             wakePromptPending = false
                             wakeCommandInProgress = true
