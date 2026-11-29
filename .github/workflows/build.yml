@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
-    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'WakeWordService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
+    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
 
 permissions:
   contents: read
@@ -36,6 +36,7 @@ jobs:
           install -D jarvis_llama.cpp jarvis-source/app/src/main/cpp/jarvis_llama.cpp
           install -D JarvisAgentCore.kt jarvis-source/app/src/main/java/com/chtai/assistant/JarvisAgentCore.kt
           install -D WakeWordService.kt jarvis-source/app/src/main/java/com/chtai/assistant/WakeWordService.kt
+          install -D MusicPlaybackService.kt jarvis-source/app/src/main/java/com/chtai/assistant/MusicPlaybackService.kt
           install -D JarvisOrbView.kt jarvis-source/app/src/main/java/com/chtai/assistant/JarvisOrbView.kt
           install -D WhisperEngine.kt jarvis-source/app/src/main/java/com/chtai/assistant/WhisperEngine.kt
           install -D jarvis_whisper.cpp jarvis-source/app/src/main/cpp/jarvis_whisper.cpp
@@ -44,10 +45,16 @@ jobs:
           sed -i 's/<application/<application android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher_round"/' jarvis-source/app/src/main/AndroidManifest.xml
           sed -i '/<manifest/a\    <uses-permission android:name="android.permission.READ_CONTACTS" />' jarvis-source/app/src/main/AndroidManifest.xml
           sed -i '/<manifest/a\    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />' jarvis-source/app/src/main/AndroidManifest.xml
+          sed -i '/<manifest/a\    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />' jarvis-source/app/src/main/AndroidManifest.xml
+          sed -i '/<manifest/a\    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' jarvis-source/app/src/main/AndroidManifest.xml
+          sed -i '/<manifest/a\    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />' jarvis-source/app/src/main/AndroidManifest.xml
+          sed -i '/<manifest/a\    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />' jarvis-source/app/src/main/AndroidManifest.xml
           python3 - <<'PY'
           from pathlib import Path
           p = Path('jarvis-source/app/src/main/AndroidManifest.xml')
           s = p.read_text()
+          if 'MusicPlaybackService' not in s:
+              s = s.replace('</application>', '        <service android:name=".MusicPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\\n    </application>')
           missing = []
           if 'android.speech.RecognitionService' not in s:
               missing.append('''        <intent>
@@ -66,7 +73,7 @@ jobs:
               p.write_text(s)
           PY
 
-      - name: Set JARVIS 1.6.9 version
+      - name: Set JARVIS 1.7.0 version
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -75,8 +82,8 @@ jobs:
           if not gradle.exists():
               raise SystemExit('app/build.gradle not found in source archive')
           content = gradle.read_text()
-          content, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 169', content, count=1)
-          content, name_count = re.subn(r'versionName\s+.*', "versionName '1.6.9'", content, count=1)
+          content, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 170', content, count=1)
+          content, name_count = re.subn(r'versionName\s+.*', "versionName '1.7.0'", content, count=1)
           if not code_count or not name_count:
               raise SystemExit('Could not update Android versionCode/versionName')
           gradle.write_text(content)
