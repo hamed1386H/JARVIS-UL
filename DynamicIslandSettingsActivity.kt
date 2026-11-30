@@ -1,0 +1,230 @@
+package com.chtai.assistant
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+
+/** Full, standalone settings page for JARVIS Dynamic Island. */
+class DynamicIslandSettingsActivity : Activity() {
+    private val prefs by lazy {
+        getSharedPreferences(DynamicIslandService.PREFS, Context.MODE_PRIVATE)
+    }
+    private val rows = mutableListOf<Pair<Button, String>>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.statusBarColor = Color.rgb(4, 5, 14)
+        window.navigationBarColor = Color.rgb(4, 5, 14)
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(20), dp(18), dp(24))
+            setBackgroundColor(Color.rgb(4, 5, 14))
+        }
+        root.addView(TextView(this).apply {
+            text = "DYNAMIC ISLAND"
+            textSize = 22f
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+            setTextColor(Color.rgb(0, 235, 165))
+        })
+        root.addView(TextView(this).apply {
+            text = "مرکز کنترل مستقل جزیره شناور JARVIS"
+            textSize = 14f
+            setTextColor(Color.LTGRAY)
+            setPadding(0, dp(5), 0, dp(16))
+        })
+
+        addSection(root, "فعال‌سازی و پایداری")
+        addToggle(root, "فعال‌بودن Dynamic Island", DynamicIslandService.KEY_ENABLED, false) {
+            if (it) enableIsland() else stopIsland()
+        }
+        addToggle(root, "شروع خودکار پس از روشن‌شدن گوشی", DynamicIslandService.KEY_AUTO_START, false)
+        addToggle(root, "امکان جابه‌جایی جزیره با کشیدن", DynamicIslandService.KEY_DRAG, true)
+        addSection(root, "محتوا و اطلاعات زنده")
+        addToggle(root, "نمایش متن فرمان و پاسخ", DynamicIslandService.KEY_SHOW_TEXT, true)
+        addToggle(root, "نمایش موج صوتی", DynamicIslandService.KEY_SHOW_WAVE, true)
+        addToggle(root, "نمایش وضعیت هوش مصنوعی", DynamicIslandService.KEY_SHOW_AI, true)
+        addToggle(root, "نمایش کنترل موسیقی", DynamicIslandService.KEY_SHOW_MUSIC, true)
+        addToggle(root, "نمایش وضعیت دانلودها", DynamicIslandService.KEY_SHOW_DOWNLOADS, true)
+        addSection(root, "ظاهر")
+        addToggle(root, "حالت بزرگ", DynamicIslandService.KEY_LARGE, false)
+        addToggle(root, "شفافیت بیشتر / حالت کم‌نور", DynamicIslandService.KEY_DIM, false)
+
+        val permission = Button(this).apply {
+            text = "مجوز نمایش روی برنامه‌های دیگر"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = buttonBackground(Color.rgb(35, 57, 110))
+            setOnClickListener { requestOverlayPermission() }
+        }
+        root.addView(permission, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
+
+        val stop = Button(this).apply {
+            text = "توقف کامل جزیره"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = buttonBackground(Color.rgb(145, 35, 45))
+            setOnClickListener {
+                prefs.edit().putBoolean(DynamicIslandService.KEY_ENABLED, false).apply()
+                stopIsland()
+                refreshRows()
+            }
+        }
+        root.addView(stop, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(8) })
+        scroll.addView(root)
+        setContentView(scroll)
+        refreshRows()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (prefs.getBoolean("pending_enable", false)) {
+            prefs.edit().remove("pending_enable").apply()
+            if (Settings.canDrawOverlays(this)) {
+                prefs.edit().putBoolean(DynamicIslandService.KEY_ENABLED, true).apply()
+                startIsland()
+            } else {
+                prefs.edit().putBoolean(DynamicIslandService.KEY_ENABLED, false).apply()
+                Toast.makeText(this, "برای فعال‌سازی، مجوز نمایش شناور لازم است.", Toast.LENGTH_LONG).show()
+            }
+        }
+        refreshRows()
+    }
+
+    private fun addSection(root: LinearLayout, title: String) {
+        root.addView(TextView(this).apply {
+            text = title
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(170, 190, 255))
+            setPadding(0, dp(18), 0, dp(8))
+        })
+    }
+
+    private fun addToggle(
+        root: LinearLayout,
+        label: String,
+        key: String,
+        defaultValue: Boolean,
+        onChanged: ((Boolean) -> Unit)? = null
+    ) {
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12), dp(7), dp(8), dp(7))
+            background = buttonBackground(Color.rgb(16, 19, 34))
+        }
+        row.addView(TextView(this).apply {
+            text = label
+            textSize = 13f
+            setTextColor(Color.WHITE)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val button = Button(this).apply {
+            isAllCaps = false
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            minWidth = dp(76)
+            setOnClickListener {
+                val next = !prefs.getBoolean(key, defaultValue)
+                if (key == DynamicIslandService.KEY_ENABLED && next) {
+                    if (!Settings.canDrawOverlays(this@DynamicIslandSettingsActivity)) {
+                        prefs.edit().putBoolean("pending_enable", true).apply()
+                        requestOverlayPermission()
+                        return@setOnClickListener
+                    }
+                }
+                prefs.edit().putBoolean(key, next).apply()
+                onChanged?.invoke(next)
+                refreshRows()
+            }
+        }
+        row.addView(button, LinearLayout.LayoutParams(dp(82), dp(42)))
+        root.addView(row, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(6) })
+        rows.add(button to key)
+    }
+
+    private fun refreshRows() {
+        rows.forEach { (button, key) ->
+            val enabled = prefs.getBoolean(key, when (key) {
+                DynamicIslandService.KEY_SHOW_TEXT,
+                DynamicIslandService.KEY_SHOW_WAVE,
+                DynamicIslandService.KEY_SHOW_AI,
+                DynamicIslandService.KEY_SHOW_MUSIC,
+                DynamicIslandService.KEY_SHOW_DOWNLOADS,
+                DynamicIslandService.KEY_DRAG -> true
+                else -> false
+            })
+            button.text = if (enabled) "ON" else "OFF"
+            button.background = buttonBackground(
+                if (enabled) Color.rgb(22, 132, 75) else Color.rgb(166, 42, 48)
+            )
+        }
+    }
+
+    private fun enableIsland() {
+        if (!Settings.canDrawOverlays(this)) {
+            prefs.edit().putBoolean(DynamicIslandService.KEY_ENABLED, false).apply()
+            requestOverlayPermission()
+            return
+        }
+        startIsland()
+    }
+
+    private fun requestOverlayPermission() {
+        if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+                )
+            } catch (_: Exception) {
+                Toast.makeText(this, "صفحه مجوز نمایش شناور باز نشد.", Toast.LENGTH_LONG).show()
+            }
+        } else {
+            Toast.makeText(this, "مجوز نمایش شناور فعال است.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun startIsland() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            Toast.makeText(this, "برای اعلان دائمی JARVIS، مجوز اعلان را هم فعال کن.", Toast.LENGTH_LONG).show()
+        }
+        try {
+            val intent = Intent(this, DynamicIslandService::class.java).setAction(DynamicIslandService.ACTION_START)
+            ContextCompat.startForegroundService(this, intent)
+        } catch (_: Exception) {
+            prefs.edit().putBoolean(DynamicIslandService.KEY_ENABLED, false).apply()
+            Toast.makeText(this, "شروع سرویس جزیره ممکن نشد؛ مجوزها و محدودیت باتری را بررسی کن.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun stopIsland() {
+        stopService(Intent(this, DynamicIslandService::class.java))
+    }
+
+    private fun buttonBackground(color: Int) = GradientDrawable().apply {
+        cornerRadius = dp(14).toFloat()
+        setColor(color)
+        setStroke(dp(1), Color.argb(80, 190, 210, 255))
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}
