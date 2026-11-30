@@ -645,7 +645,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") -> line.replaceFirst(Regex("^\\s*[-*]\\s+"), "• ")
                 else -> line.replace(" | ", "   │   ").trimEnd()
             }
-        }.joinToString("\\n")
+        }.joinToString("\n")
         val out = android.text.SpannableStringBuilder(source)
 
         fun replaceStyled(pattern: Regex, style: Any) {
