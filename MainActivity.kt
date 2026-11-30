@@ -80,7 +80,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Volatile private var lastTtsAudioPeak: Float = 0f
     private var wakeMode = false
     private val executor = Executors.newSingleThreadExecutor()
-    private val automationExecutor = Executors.newSingleThreadExecutor()
+    private val automationExecutor = Executors.newFixedThreadPool(3)
     // Keep continuous microphone capture/transcription off the AI/model worker queue.
     private val voiceExecutor = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("cht_ai", Context.MODE_PRIVATE) }
