@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.app.DownloadManager
 import android.animation.ValueAnimator
 import android.view.animation.AccelerateDecelerateInterpolator
 import android.content.Context
@@ -45,6 +46,36 @@ class DynamicIslandService : Service() {
     private var pulseAnimator: ValueAnimator? = null
     private val gestureHandler = Handler(Looper.getMainLooper())
     private var longPressTriggered = false
+    private var activeDownloadId = -1L
+    private val downloadProgressHandler = Handler(Looper.getMainLooper())
+    private val downloadProgressRunnable = object : Runnable {
+        override fun run() {
+            if (activeDownloadId <= 0L) return
+            try {
+                val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                manager.query(DownloadManager.Query().setFilterById(activeDownloadId)).use { cursor ->
+                    if (!cursor.moveToFirst()) {
+                        activeDownloadId = -1L
+                        prefs.edit().putBoolean(KEY_STATUS_DOWNLOAD, false).apply()
+                        return
+                    }
+                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                    val done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                    if (status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED) {
+                        currentMessage = if (status == DownloadManager.STATUS_SUCCESSFUL) "دانلود کامل شد" else "دانلود ناموفق بود"
+                        prefs.edit().putBoolean(KEY_STATUS_DOWNLOAD, false).apply()
+                        activeDownloadId = -1L
+                        renderOverlay()
+                        return
+                    }
+                    if (total > 0L) currentMessage = "دانلود: " + ((done * 100L / total).coerceIn(0L, 100L)) + "%"
+                    renderOverlay()
+                }
+            } catch (_: Exception) { }
+            if (activeDownloadId > 0L) downloadProgressHandler.postDelayed(this, 1000L)
+        }
+    }
     private val longPressAction = Runnable { longPressTriggered = true; openIslandSettings() }
 
     override fun onCreate() {
@@ -66,7 +97,18 @@ class DynamicIslandService : Service() {
                 if (intent.hasExtra(EXTRA_AI_ACTIVE)) prefs.edit().putBoolean(KEY_STATUS_AI, intent.getBooleanExtra(EXTRA_AI_ACTIVE, false)).apply()
                 if (intent.hasExtra(EXTRA_MIC_ACTIVE)) prefs.edit().putBoolean(KEY_STATUS_MIC, intent.getBooleanExtra(EXTRA_MIC_ACTIVE, false)).apply()
                 if (intent.hasExtra(EXTRA_MUSIC_ACTIVE)) prefs.edit().putBoolean(KEY_STATUS_MUSIC, intent.getBooleanExtra(EXTRA_MUSIC_ACTIVE, false)).apply()
-                if (intent.hasExtra(EXTRA_DOWNLOAD_ACTIVE)) prefs.edit().putBoolean(KEY_STATUS_DOWNLOAD, intent.getBooleanExtra(EXTRA_DOWNLOAD_ACTIVE, false)).apply()
+                if (intent.hasExtra(EXTRA_DOWNLOAD_ACTIVE)) {
+                    val active = intent.getBooleanExtra(EXTRA_DOWNLOAD_ACTIVE, false)
+                    prefs.edit().putBoolean(KEY_STATUS_DOWNLOAD, active).apply()
+                    if (active) {
+                        activeDownloadId = intent.getLongExtra(EXTRA_DOWNLOAD_ID, -1L)
+                        downloadProgressHandler.removeCallbacks(downloadProgressRunnable)
+                        if (activeDownloadId > 0L) downloadProgressHandler.post(downloadProgressRunnable)
+                    } else {
+                        activeDownloadId = -1L
+                        downloadProgressHandler.removeCallbacks(downloadProgressRunnable)
+                    }
+                }
             }
         }
 
@@ -295,6 +337,7 @@ class DynamicIslandService : Service() {
             islandView?.let { windowManager?.removeView(it) }
         } catch (_: Exception) { }
         gestureHandler.removeCallbacksAndMessages(null)
+        downloadProgressHandler.removeCallbacksAndMessages(null)
         pulseAnimator?.cancel()
         pulseAnimator = null
         islandView = null
@@ -337,5 +380,6 @@ class DynamicIslandService : Service() {
         const val EXTRA_MIC_ACTIVE = "mic_active"
         const val EXTRA_MUSIC_ACTIVE = "music_active"
         const val EXTRA_DOWNLOAD_ACTIVE = "download_active"
+        const val EXTRA_DOWNLOAD_ID = "download_id"
     }
 }
