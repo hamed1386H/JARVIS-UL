@@ -632,12 +632,76 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setOnClickListener { action() }
     }
 
+    private fun formatChatMessage(raw: String): CharSequence {
+        var source = raw
+            .replace(Regex("(?i)<br\\s*/?>"), "\\n")
+            .replace(Regex("<(https?://[^>\\s]+)>"), "$1")
+            .replace(Regex("</?(?:p|div|span|table|tr|td|th|ul|ol|li)[^>]*>", RegexOption.IGNORE_CASE), "\\n")
+            .replace(Regex("<[^>]+>"), "")
+        val out = android.text.SpannableStringBuilder(source)
+
+        fun replaceStyled(pattern: Regex, style: Any) {
+            val matches = pattern.findAll(out.toString()).toList().asReversed()
+            for (m in matches) {
+                val wholeStart = m.range.first
+                val wholeEnd = m.range.last + 1
+                val group = m.groups[1] ?: continue
+                val value = group.value
+                out.replace(wholeStart, wholeEnd, value)
+                out.setSpan(style, wholeStart, wholeStart + value.length,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+
+        // Fenced code blocks become clean monospaced blocks; language labels are not shown as code.
+        val fenced = Regex("```(?:[\\w+#.-]+)?[ \\t]*\\n?([\\s\\S]*?)```")
+        replaceStyled(fenced, android.text.style.TypefaceSpan("monospace"))
+        replaceStyled(Regex("`([^`\\n]+)`"), android.text.style.TypefaceSpan("monospace"))
+        replaceStyled(Regex("\\*\\*(.+?)\\*\\*", setOf(RegexOption.DOT_MATCHES_ALL)),
+            android.text.style.StyleSpan(android.graphics.Typeface.BOLD))
+        replaceStyled(Regex("(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)"),
+            android.text.style.StyleSpan(android.graphics.Typeface.ITALIC))
+
+        // Markdown links are converted to clickable Android links.
+        val links = Regex("\\[([^]\\n]+)]\\((https?://[^)\\s]+)\\)")
+        for (m in links.findAll(out.toString()).toList().asReversed()) {
+            val start = m.range.first
+            val label = m.groups[1]!!.value
+            val url = m.groups[2]!!.value
+            out.replace(start, m.range.last + 1, label)
+            out.setSpan(android.text.style.URLSpan(url), start, start + label.length,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+
+        // Headings and list markers are made readable instead of exposing Markdown syntax.
+        val lines = out.toString().split("\\n")
+        val cleaned = lines.map { line ->
+            when {
+                line.trim().matches(Regex("\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)+\\|?")) -> ""
+                line.trimStart().startsWith("#") -> line.trimStart().replace(Regex("^#{1,6}\\s*"), "")
+                line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") -> line.replaceFirst(Regex("^\\s*[-*]\\s+"), "• ")
+                else -> line.replace(" | ", "   │   ").trimEnd()
+            }
+        }.joinToString("\\n")
+        out.clear()
+        out.append(cleaned)
+        android.text.util.Linkify.addLinks(out, android.text.util.Linkify.WEB_URLS)
+        return out
+    }
+
     private fun addLog(who: String, message: String) {
         val wasNearBottom = if (::chatScroll.isInitialized) {
             val child = chatScroll.getChildAt(0)
             child == null || child.height - (chatScroll.scrollY + chatScroll.height) <= dp(48)
         } else true
-        log.append("\n\n$who: $message")
+        val content = android.text.SpannableStringBuilder("\\n\\n$who: ")
+        content.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 2, content.length,
+            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        content.append(formatChatMessage(message))
+        log.append(content)
+        log.movementMethod = android.text.method.LinkMovementMethod.getInstance()
+        log.linksClickable = true
+        log.textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         // Keep the newest message in view unless the user is deliberately reading older messages.
         if (::chatScroll.isInitialized && wasNearBottom) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
