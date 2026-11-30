@@ -254,6 +254,10 @@ jobs:
           echo "JARVIS_KEY_ALIAS=$JARVIS_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "JARVIS_KEY_PASSWORD=$JARVIS_KEY_PASSWORD" >> "$GITHUB_ENV"
 
+      - name: Compile latest Kotlin sources before signing checks
+        working-directory: jarvis-source
+        run: gradle --no-daemon --max-workers=2 --stacktrace compileDebugKotlin
+
       - name: Build APK with local llama.cpp runtime
         working-directory: jarvis-source
         run: |
