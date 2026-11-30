@@ -54,7 +54,7 @@ class JarvisScreenVisionService : AccessibilityService() {
     }
 
     private fun collect(node: AccessibilityNodeInfo, out: MutableList<String>, depth: Int) {
-        if (depth > 18 || out.size >= 140) return
+        if (depth > 18 || out.size >= 140 || node.isPassword) return
         val isPassword = node.isPassword
         if (!isPassword) {
             val text = node.text?.toString()?.trim().orEmpty()
@@ -75,6 +75,10 @@ class JarvisScreenVisionService : AccessibilityService() {
     }
 
     fun captureScreenshot(callback: (String?, String?) -> Unit) {
+        if (!FeatureToggleStore(this).isEnabled(FeatureToggleStore.Feature.SCREEN_VISION)) {
+            callback(null, "بینایی صفحه خاموش است.")
+            return
+        }
         if (Build.VERSION.SDK_INT < 30) {
             callback(null, "این نسخه اندروید از ثبت تصویر امن صفحه پشتیبانی نمی‌کند.")
             return
@@ -147,6 +151,7 @@ class JarvisScreenVisionService : AccessibilityService() {
         fun typeTextInFocusedField(text: String): Boolean {
             if (text.isBlank() || text.length > 2000) return false
             val service = instance ?: return false
+            if (!FeatureToggleStore(service).isEnabled(FeatureToggleStore.Feature.SCREEN_VISION)) return false
             val root = service.rootInActiveWindow ?: return false
             try {
                 val target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
