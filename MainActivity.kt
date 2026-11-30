@@ -450,6 +450,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val requestedText = lastSpeechText
         ttsPlaybackWatchdogRunnable = Runnable {
             if (lastSpeechText == requestedText && lastTtsEvent == "درخواست پخش ارسال شد") {
+                setTtsPlaybackGuard(false)
                 lastTtsError = "موتور گفتار تا ۸ ثانیه شروع پخش را گزارش نکرد."
                 pendingSpeech = requestedText
                 if (true) {
@@ -1247,6 +1248,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startWhisperFallback() {
+        if (::tts.isInitialized && tts.isSpeaking) return
         if (voiceCaptureActive.get()) return
         if (!WhisperEngine.isAvailable()) {
             reply("سرویس گفتار اندروید در دسترس نیست و موتور آفلاین Whisper هم فعال نیست.")
@@ -1268,7 +1270,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun captureAndTranscribe() {
-        if (!activityVisible || !whisper.isLoaded()) return
+        if (!activityVisible || !whisper.isLoaded() || (::tts.isInitialized && tts.isSpeaking)) return
         if (!voiceCaptureActive.compareAndSet(false, true)) {
             status.text = "در حال پردازش صدای قبلی هستم…"
             return
