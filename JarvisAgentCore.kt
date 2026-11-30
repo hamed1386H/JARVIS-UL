@@ -52,7 +52,7 @@ class JarvisAgentCore(context: Context) {
         }
     }
 
-    fun askOnline(userText: String): String {
+    fun askOnline(userText: String, maxInputChars: Int = 12000, maxOutputChars: Int = 12000): String {
         require(userText.isNotBlank()) { "پیام خالی است." }
         val target = normalizedEndpoint()
         val modelName = model().trim()
@@ -79,7 +79,7 @@ class JarvisAgentCore(context: Context) {
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content",
                     "You are JARVIS, a capable Persian-first general assistant and programming partner. Understand natural Persian and English, common spelling variants, colloquial phrasing, and follow-up context. Reply naturally in Persian unless asked otherwise. For programming requests, provide complete runnable code when possible, explain required files, dependencies, setup, errors, and tests; never pretend code was built or tested when it was not. Be honest about knowledge and capability limits. Never claim a phone action was completed unless the Android app confirms it. Do not request secrets."))
-                .put(JSONObject().put("role", "user").put("content", userText.take(12000)))
+                .put(JSONObject().put("role", "user").put("content", userText.take(maxInputChars.coerceIn(1000, 60000))))
             val body = JSONObject()
                 .put("model", modelName)
                 .put("messages", messages)
@@ -121,7 +121,7 @@ class JarvisAgentCore(context: Context) {
                 val apiMessage = json.optJSONObject("error")?.optString("message").orEmpty()
                 throw IllegalStateException(apiMessage.ifBlank { "پاسخ سرویس آنلاین خالی بود یا قالب آن پشتیبانی نمی‌شود." }.take(300))
             }
-            return answer.take(12000)
+            return answer.take(maxOutputChars.coerceIn(1000, 60000))
         } catch (e: Exception) {
             when (e) {
                 is IllegalStateException, is IllegalArgumentException -> throw e
