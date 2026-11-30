@@ -102,6 +102,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val requestSmsSendPermission = 111
     private var pendingSmsRecipient = ""
     private var pendingSmsBody = ""
+    private var autoSmsToggleButton: Button? = null
     private val PREF_DOWNLOAD_TREE = "jarvis_download_tree_uri"
     private val whisperModelFile by lazy { java.io.File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir, WHISPER_MODEL_FILENAME) }
     @Volatile private var activityVisible = false
@@ -486,6 +487,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
             refresh()
+            if (label == "ارسال خودکار پیامک") autoSmsToggleButton = control
             toggleCard.addView(control, LinearLayout.LayoutParams(-1, dp(44)).apply {
                 topMargin = dp(3)
                 bottomMargin = dp(3)
@@ -822,6 +824,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onResume()
         activityVisible = true
         updatePermissionStatus()
+        refreshAutoSmsToggle()
         scanGrantedDownloadFolder()
         if (!wakeReceiverRegistered) {
             ContextCompat.registerReceiver(this, wakeDetectedReceiver,
@@ -1870,6 +1873,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return Pair(recipient, body)
     }
 
+    private fun refreshAutoSmsToggle() {
+        val control = autoSmsToggleButton ?: return
+        val active = prefs.getBoolean("auto_sms_enabled", false) &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+        control.text = "ارسال خودکار پیامک   •   " + if (active) "ON" else "OFF"
+        control.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            if (active) intArrayOf(Color.rgb(18, 125, 74), Color.rgb(20, 92, 63))
+            else intArrayOf(Color.rgb(164, 43, 53), Color.rgb(111, 32, 49))
+        ).apply {
+            cornerRadius = dp(13).toFloat()
+            setStroke(dp(1), if (active) Color.rgb(75, 210, 135) else Color.rgb(235, 105, 115))
+        }
+    }
+
     private fun toggleAutoSms() {
         val enabled = prefs.getBoolean("auto_sms_enabled", false)
         if (enabled) {
@@ -2599,6 +2617,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (requestCode == requestSmsSendPermission) {
             val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
             prefs.edit().putBoolean("auto_sms_enabled", granted).apply()
+            refreshAutoSmsToggle()
             if (granted) {
                 reply("مجوز ارسال پیامک داده شد و ارسال خودکار روشن شد.")
                 if (pendingSmsRecipient.isNotBlank() && pendingSmsBody.isNotBlank()) openSmsForContact(pendingSmsRecipient, pendingSmsBody)
