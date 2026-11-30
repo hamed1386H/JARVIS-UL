@@ -4152,11 +4152,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     runOnUiThread {
                         if (::orbView.isInitialized) { orbView.setAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
                         pendingSpeech = lastSpeechText
-                        if (true) {
-                            fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای دیگر…")
-                        } else {
-                            status.text = "موتور گفتار نتوانست صدا را پخش کند؛ گزارش سلامت را بررسی کن."
-                        }
+                        fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای دیگر…")
                         if (wakePromptPending && activityVisible && !isFinishing) {
                             wakePromptPending = false
                             wakeCommandInProgress = true
