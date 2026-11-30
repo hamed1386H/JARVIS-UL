@@ -8,6 +8,7 @@ import org.json.JSONObject
 class JarvisTaskPlanner(context: Context) {
     data class PlanStep(val command: String)
     private val prefs = context.applicationContext.getSharedPreferences("jarvis_task_planner_v1", Context.MODE_PRIVATE)
+    private val secrets = JarvisSecretStore(context)
 
     @Synchronized fun prepare(commands: List<String>) {
         require(commands.size in 1..8) { "برنامه باید بین ۱ تا ۸ مرحله داشته باشد." }
@@ -15,7 +16,8 @@ class JarvisTaskPlanner(context: Context) {
         require(clean.all { it.isNotBlank() && it.length <= 160 }) { "یکی از مراحل برنامه معتبر نیست." }
         val array = JSONArray()
         clean.forEach { array.put(it) }
-        check(prefs.edit().putString("steps", array.toString()).putInt("index", 0)
+        secrets.put("active_task_plan", array.toString())
+        check(prefs.edit().remove("steps").putInt("index", 0)
             .putBoolean("active", true).putBoolean("paused", false).commit())
     }
 
@@ -47,6 +49,7 @@ class JarvisTaskPlanner(context: Context) {
     }
 
     @Synchronized fun cancel() {
+        secrets.remove("active_task_plan")
         prefs.edit().remove("steps").remove("index").putBoolean("active", false)
             .putBoolean("paused", false).commit()
     }
@@ -57,7 +60,7 @@ class JarvisTaskPlanner(context: Context) {
     fun currentIndex(): Int = prefs.getInt("index", 0)
 
     private fun readSteps(): List<String> {
-        val raw = prefs.getString("steps", "").orEmpty()
+        val raw = try { secrets.get("active_task_plan") } catch (_: Exception) { "" }
         if (raw.isBlank()) return emptyList()
         return try {
             val array = JSONArray(raw)
