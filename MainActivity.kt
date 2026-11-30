@@ -626,7 +626,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         addToggle("هوش مصنوعی محلی", { prefs.getBoolean("local_ai_enabled", true) }, { toggleLocalAi() })
         addToggle("ورودی صوتی", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT) }, {
-            featureToggleStore.setEnabled(FeatureToggleStore.Feature.VOICE_INPUT, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT))
+            val next = !featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT)
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.VOICE_INPUT, next)
+            if (!next) {
+                liveModeActive = false
+                wakeMode = false
+                wakePromptPending = false
+                wakeCommandInProgress = false
+                prefs.edit().putBoolean("wake_mode_enabled", false).apply()
+                cancelLiveRestart()
+                setLiveAudioCommunicationMode(false)
+                androidRecognitionActive = false
+                destroySpeechRecognizer()
+                stopService(Intent(this, WakeWordService::class.java))
+                updateIslandMicStatus("ورودی صوتی JARVIS خاموش شد", false)
+            }
         })
         addToggle("کلمه بیدارباش / گوش‌به‌زنگ", {
             prefs.getBoolean("wake_mode_enabled", false) || isWakeServiceRunning()
@@ -1389,7 +1403,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         consumeWakeIntent(intent)
         // Restore only a wake service that the user previously enabled. This runs while
         // the Activity is visible, satisfying Android's microphone foreground-service rules.
-        if (wakeMode && !wakePromptPending && !wakeCommandInProgress &&
+        if (wakeMode && featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT) &&
+            !wakePromptPending && !wakeCommandInProgress &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
             (android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)) {
             startWakeServiceNow()
@@ -2081,6 +2096,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun startWakeServiceNow() {
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT)) {
+            wakeMode = false
+            prefs.edit().putBoolean("wake_mode_enabled", false).apply()
+            reply("ورودی صوتی خاموش است؛ ابتدا آن را در مرکز کنترل روشن کن.")
+            return
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             wakeMode = false
             prefs.edit().putBoolean("wake_mode_enabled", false).apply()
