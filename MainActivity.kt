@@ -1389,7 +1389,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onPause() {
         activityVisible = false
+        val wasLiveModeActive = liveModeActive
         liveModeActive = false
+        if (wasLiveModeActive) updateIslandMicStatus("مکالمه زنده با خروج از صفحه متوقف شد", false)
         setLiveAudioCommunicationMode(false)
         cancelLiveRestart()
         if (wakeReceiverRegistered) {
