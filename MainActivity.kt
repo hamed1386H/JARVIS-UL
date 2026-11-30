@@ -2175,6 +2175,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val looksConditional = (q.contains("اگر") || q.contains("اگه")) && q.contains("فردا") &&
             (q.contains("بارون") || q.contains("باران") || q.contains("بارندگی")) && q.contains("پیام")
         if (!looksConditional) return false
+        if (!prefs.getBoolean("weather_lookup_enabled", true)) { reply("جست‌وجوی هواشناسی خاموش است؛ فرمان شرطی اجرا نشد."); return true }
         if (!prefs.getBoolean("conditional_commands_enabled", false)) { reply("فرمان‌های شرطی خاموش است؛ آن را در تنظیمات روشن کن."); return true }
         if (!prefs.getBoolean("auto_sms_enabled", false)) { reply("برای اجرای این فرمان، ارسال خودکار پیامک باید روشن باشد."); return true }
         val cityFromCommand = Regex("""(?:هواشناسی|آب\s*و\s*هوا).*?(?:برای|در)\s+(.+?)\s+(?:رو|را)?\s*(?:چک|بررسی)""").find(q)?.groupValues?.get(1)?.trim()
