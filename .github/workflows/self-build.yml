@@ -272,6 +272,7 @@ jobs:
           echo "version_code=$((184000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
 
       - name: Publish verified JARVIS update release
+        if: github.ref != 'refs/heads/feature/opendroid-dynamic-island-foundation'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: jarvis-1.8.4-build-${{ github.run_number }}
