@@ -60,12 +60,12 @@ class JarvisTaskPlanner(context: Context) {
     fun currentIndex(): Int = prefs.getInt("index", 0)
 
     private fun readSteps(): List<String> {
-        val raw = try { secrets.get("active_task_plan") } catch (_: Exception) { "" }
+        val raw = secrets.get("active_task_plan")
         if (raw.isBlank()) return emptyList()
-        return try {
-            val array = JSONArray(raw)
-            (0 until array.length()).mapNotNull { array.optString(it).takeIf { value -> value.isNotBlank() } }
-        } catch (_: Exception) { emptyList() }
+        val array = JSONArray(raw)
+        return (0 until array.length()).mapNotNull {
+            array.optString(it).takeIf { value -> value.isNotBlank() }
+        }
     }
 
     companion object {
