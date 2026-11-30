@@ -172,8 +172,15 @@ class WakeWordService : Service() {
                 val heard = engine.transcribe(samples).lowercase()
                     .replace("ي", "ی")
                     .replace("ك", "ک")
-                    .replace(" ", "")
-                val wakePhrases = listOf("جارویس", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن")
+                    .filter { it.isLetterOrDigit() }
+                val customPhrase = getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
+                    .getString("wake_phrase", "جارویس").orEmpty()
+                    .lowercase()
+                    .replace("ي", "ی")
+                    .replace("ك", "ک")
+                    .filter { it.isLetterOrDigit() }
+                val wakePhrases = listOf("جارویس", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن", "بیدارشو", customPhrase)
+                    .filter { it.length >= 2 }
                 if (wakePhrases.any { heard.contains(it) }) {
                     running.set(false)
                     updateNotification("جارویس بیدار شد؛ برای فرمان دادن اعلان را لمس کن", wakeDetected = true)
