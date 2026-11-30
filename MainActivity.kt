@@ -3460,6 +3460,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val total = taskPlanner.totalSteps()
         addLog("JARVIS", "اجرای مرحله " + index + " از " + total + ": " + step.command)
         status.text = "مرحله " + index + " از " + total + ": " + step.command
+        updateIslandMessage("در حال اجرای مرحله " + index + " از " + total)
         handleCommand(step.command)
         if (taskPlanner.isActive()) {
             status.text = "مرحله " + index + " ارسال شد. برای مرحله بعد بگو «ادامه برنامه»؛ برای توقف بگو «توقف برنامه»."
@@ -3500,6 +3501,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setPositiveButton("تأیید و اجرا") { _, _ -> handleCommand(command) }
             .setNegativeButton("لغو") { _, _ -> reply("اجرای فرمان لغو شد") }
             .show()
+    }
+
+    private fun updateIslandMessage(message: String) {
+        val islandPrefs = getSharedPreferences(DynamicIslandService.PREFS, Context.MODE_PRIVATE)
+        if (!islandPrefs.getBoolean(DynamicIslandService.KEY_ENABLED, false)) return
+        try {
+            val update = Intent(this, DynamicIslandService::class.java)
+                .setAction(DynamicIslandService.ACTION_UPDATE)
+                .putExtra(DynamicIslandService.EXTRA_MESSAGE, message.take(180))
+                .putExtra(DynamicIslandService.EXTRA_AI_ACTIVE,
+                    (prefs.getBoolean("local_ai_enabled", true) && (localAi.isLoaded() || liteRtLm.isLoaded())) ||
+                        (featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI) &&
+                            (providerRouter.configuredCount() > 0 || agentCore.isOnlineConfigured())))
+                .putExtra(DynamicIslandService.EXTRA_MIC_ACTIVE, liveModeActive || isWakeServiceRunning())
+            ContextCompat.startForegroundService(this, update)
+        } catch (_: Exception) { }
     }
 
     private fun updateIslandMicStatus(message: String, active: Boolean) {
