@@ -55,6 +55,10 @@ class DynamicIslandService : Service() {
             ACTION_UPDATE -> {
                 currentMessage = intent.getStringExtra(EXTRA_MESSAGE)?.take(180)
                     ?.ifBlank { currentMessage } ?: currentMessage
+                if (intent.hasExtra(EXTRA_AI_ACTIVE)) prefs.edit().putBoolean(KEY_STATUS_AI, intent.getBooleanExtra(EXTRA_AI_ACTIVE, false)).apply()
+                if (intent.hasExtra(EXTRA_MIC_ACTIVE)) prefs.edit().putBoolean(KEY_STATUS_MIC, intent.getBooleanExtra(EXTRA_MIC_ACTIVE, false)).apply()
+                if (intent.hasExtra(EXTRA_MUSIC_ACTIVE)) prefs.edit().putBoolean(KEY_STATUS_MUSIC, intent.getBooleanExtra(EXTRA_MUSIC_ACTIVE, false)).apply()
+                if (intent.hasExtra(EXTRA_DOWNLOAD_ACTIVE)) prefs.edit().putBoolean(KEY_STATUS_DOWNLOAD, intent.getBooleanExtra(EXTRA_DOWNLOAD_ACTIVE, false)).apply()
             }
         }
 
@@ -195,19 +199,21 @@ class DynamicIslandService : Service() {
         val view = islandView ?: return
         val showText = prefs.getBoolean(KEY_SHOW_TEXT, true)
         val parts = mutableListOf("JARVIS")
-        if (prefs.getBoolean(KEY_SHOW_AI, true)) parts.add("هوش آماده")
-        if (prefs.getBoolean(KEY_SHOW_MUSIC, true)) parts.add("موسیقی")
-        if (prefs.getBoolean(KEY_SHOW_DOWNLOADS, true)) parts.add("دانلود")
+        if (prefs.getBoolean(KEY_SHOW_AI, true) && prefs.getBoolean(KEY_STATUS_AI, false)) parts.add("هوش فعال")
+        if (prefs.getBoolean(KEY_SHOW_WAVE, true) && prefs.getBoolean(KEY_STATUS_MIC, false)) parts.add("میکروفون فعال")
+        if (prefs.getBoolean(KEY_SHOW_MUSIC, true) && prefs.getBoolean(KEY_STATUS_MUSIC, false)) parts.add("موسیقی در حال پخش")
+        if (prefs.getBoolean(KEY_SHOW_DOWNLOADS, true) && prefs.getBoolean(KEY_STATUS_DOWNLOAD, false)) parts.add("دانلود فعال")
         val summary = parts.joinToString("  •  ")
         view.text = if (!expanded) {
             if (showText) "●  $summary" else "●  JARVIS"
         } else {
             buildString {
                 append("●  JARVIS")
-                if (showText) append("\n").append(currentMessage)
-                if (prefs.getBoolean(KEY_SHOW_WAVE, true)) append("\n").append("〰  در انتظار فرمان")
-                if (prefs.getBoolean(KEY_SHOW_AI, true)) append("\n").append("هوش محلی / آنلاین")
-                if (prefs.getBoolean(KEY_SHOW_MUSIC, true)) append("\n").append("کنترل موسیقی با لمس")
+                if (showText) append("\\n").append(currentMessage)
+                if (prefs.getBoolean(KEY_SHOW_AI, true)) append("\\n").append("هوش مصنوعی: ").append(if (prefs.getBoolean(KEY_STATUS_AI, false)) "فعال" else "غیرفعال")
+                if (prefs.getBoolean(KEY_SHOW_WAVE, true)) append("\\n").append("میکروفون: ").append(if (prefs.getBoolean(KEY_STATUS_MIC, false)) "فعال" else "غیرفعال")
+                if (prefs.getBoolean(KEY_SHOW_MUSIC, true)) append("\\n").append("موسیقی: ").append(if (prefs.getBoolean(KEY_STATUS_MUSIC, false)) "در حال پخش" else "متوقف")
+                if (prefs.getBoolean(KEY_SHOW_DOWNLOADS, true)) append("\\n").append("دانلود: ").append(if (prefs.getBoolean(KEY_STATUS_DOWNLOAD, false)) "فعال" else "غیرفعال")
             }
         }
         val size = if (prefs.getBoolean(KEY_LARGE, false)) 16f else 12f
@@ -250,9 +256,17 @@ class DynamicIslandService : Service() {
         const val KEY_DRAG = "drag_enabled"
         const val KEY_LARGE = "large_mode"
         const val KEY_DIM = "dim_mode"
+        const val KEY_STATUS_AI = "status_ai_active"
+        const val KEY_STATUS_MIC = "status_mic_active"
+        const val KEY_STATUS_MUSIC = "status_music_active"
+        const val KEY_STATUS_DOWNLOAD = "status_download_active"
         const val ACTION_START = "com.chtai.assistant.DYNAMIC_ISLAND_START"
         const val ACTION_STOP = "com.chtai.assistant.DYNAMIC_ISLAND_STOP"
         const val ACTION_UPDATE = "com.chtai.assistant.DYNAMIC_ISLAND_UPDATE"
         const val EXTRA_MESSAGE = "message"
+        const val EXTRA_AI_ACTIVE = "ai_active"
+        const val EXTRA_MIC_ACTIVE = "mic_active"
+        const val EXTRA_MUSIC_ACTIVE = "music_active"
+        const val EXTRA_DOWNLOAD_ACTIVE = "download_active"
     }
 }
