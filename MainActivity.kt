@@ -1827,6 +1827,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             retryTtsInitialization()
             return
         }
+        if (handleDirectWeatherQuery(raw)) return
+        if (handleBackgroundWebSearch(raw)) return
         if (handleConditionalWeatherSms(raw)) return
         val callRequest = parseCallRequest(raw)
         if (callRequest != null) { beginCallFlow(callRequest); return }
@@ -1882,6 +1884,68 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
 
+    private fun handleDirectWeatherQuery(raw: String): Boolean {
+        val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
+        if (!listOf("هواشناسی", "آب و هوا", "اب و هوا", "وضعیت هوا").any { q.contains(it) }) return false
+        val city = Regex("""(?:برای|در)\\s+(.+?)(?:\\s+(?:رو|را))?(?:\\s+(?:چک|بررسی|ببین))?$""").find(q)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: prefs.getString("weather_city", "").orEmpty().trim()
+        if (city.isBlank()) { reply("نام شهر را بگو؛ مثلاً: هواشناسی ورای را چک کن."); return true }
+        reply("در حال بررسی آب‌وهوای $city…")
+        automationExecutor.execute {
+            try {
+                val encoded = java.net.URLEncoder.encode(city, "UTF-8")
+                val geo = fetchJson("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=5&language=fa&format=json")
+                val results = geo.optJSONArray("results") ?: throw IllegalStateException("شهر پیدا نشد")
+                val place = (0 until results.length()).mapNotNull { results.optJSONObject(it) }.firstOrNull { normalize(it.optString("name")).contains(normalize(city)) } ?: results.optJSONObject(0) ?: throw IllegalStateException("شهر پیدا نشد")
+                val lat = place.optDouble("latitude", Double.NaN); val lon = place.optDouble("longitude", Double.NaN)
+                if (!lat.isFinite() || !lon.isFinite()) throw IllegalStateException("مختصات شهر نامعتبر است")
+                val forecast = fetchJson("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum&forecast_days=2&timezone=auto")
+                val daily = forecast.optJSONObject("daily") ?: throw IllegalStateException("پیش‌بینی موجود نیست")
+                val i = if (q.contains("فردا")) 1 else 0
+                val low = daily.optJSONArray("temperature_2m_min")?.optDouble(i, Double.NaN) ?: Double.NaN
+                val high = daily.optJSONArray("temperature_2m_max")?.optDouble(i, Double.NaN) ?: Double.NaN
+                val chance = daily.optJSONArray("precipitation_probability_max")?.optInt(i, 0) ?: 0
+                val amount = daily.optJSONArray("precipitation_sum")?.optDouble(i, 0.0) ?: 0.0
+                val code = daily.optJSONArray("weather_code")?.optInt(i, -1) ?: -1
+                val condition = when (code) { 0 -> "صاف"; 1,2 -> "کمی ابری"; 3 -> "ابری"; 45,48 -> "مه‌آلود"; 51,53,55,56,57 -> "نم‌نم باران"; 61,63,65,66,67,80,81,82 -> "بارانی"; 71,73,75,77,85,86 -> "برفی"; 95,96,99 -> "احتمال رعدوبرق"; else -> "متغیر" }
+                val name = place.optString("name", city)
+                val result = "$name، ${if (i == 1) "فردا" else "امروز"}: $condition؛ دما ${if (low.isFinite()) low.toInt() else "—"} تا ${if (high.isFinite()) high.toInt() else "—"} درجه، احتمال بارش $chance٪، مقدار بارش $amount میلی‌متر."
+                runOnUiThread { reply(result) }
+            } catch (e: Exception) { runOnUiThread { reply("هواشناسی $city دریافت نشد؛ ${e.message ?: "خطای ارتباط"}") } }
+        }
+        return true
+    }
+
+    private fun handleBackgroundWebSearch(raw: String): Boolean {
+        val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
+        val intent = q.contains("گوگل") || q.contains("سرچ کن") || q.contains("جستجو کن") || q.contains("جست‌وجو کن") || q.startsWith("بگرد دنبال")
+        if (!intent) return false
+        val query = q.replace(Regex("""^(?:لطفا\\s*)?(?:در\\s+گوگل\\s+)?(?:جستجو|جست‌وجو|سرچ)\\s*(?:کن|بکن)?\\s*"""), "").replace(Regex("""\\s+(?:در\\s+گوگل|با\\s+گوگل)$"""), "").trim()
+        if (query.isBlank()) { reply("موضوع جست‌وجو را هم بگو."); return true }
+        reply("در حال جست‌وجوی «$query»؛ نتیجه را همین‌جا می‌نویسم.")
+        automationExecutor.execute {
+            try {
+                val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+                val connection = (java.net.URL("https://html.duckduckgo.com/html/?q=$encoded").openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 5000; readTimeout = 9000; setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36") }
+                val html = try { connection.inputStream.bufferedReader().use { it.readText() } } finally { connection.disconnect() }
+                val results = Regex("""(?is)<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>""").findAll(html).take(5).map { m ->
+                    val url = decodeHtml(m.groupValues[1]); val title = decodeHtml(m.groupValues[2].replace(Regex("<[^>]+>"), "")).trim()
+                    val tail = html.substring(m.range.last + 1, (m.range.last + 1800).coerceAtMost(html.length))
+                    val snippet = Regex("""(?is)<a[^>]*class="result__snippet"[^>]*>(.*?)</a>""").find(tail)?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), "")?.let { decodeHtml(it).trim() }.orEmpty()
+                    if (title.isBlank()) null else "• $title${if (snippet.isNotBlank()) "\\n$snippet" else ""}\\n$url"
+                }.filterNotNull().toList()
+                val answer = if (results.isEmpty()) "نتیجه قابل‌نمایشی پیدا نشد؛ عبارت دقیق‌تری امتحان کن." else "نتایج جست‌وجوی «$query»:\\n\\n" + results.joinToString("\\n\\n")
+                runOnUiThread { reply(answer) }
+            } catch (e: Exception) { runOnUiThread { reply("جست‌وجوی وب ناموفق بود؛ ${e.message ?: "خطای ارتباط"}") } }
+        }
+        return true
+    }
+
+    private fun fetchJson(address: String): JSONObject {
+        val connection = (java.net.URL(address).openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 5000; readTimeout = 9000; setRequestProperty("Accept", "application/json") }
+        return try { val code = connection.responseCode; val stream = if (code in 200..299) connection.inputStream else connection.errorStream; val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty(); if (code !in 200..299) throw IllegalStateException("HTTP $code"); JSONObject(body) } finally { connection.disconnect() }
+    }
+
+    private fun decodeHtml(value: String): String = value.replace("&amp;", "&").replace("&quot;", "\"").replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace(Regex("&#(\\d+);")) { m -> m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: "" }
     // SMS sending is available only when the user explicitly enables the feature and grants Android permission.
     private fun parseSmsRequest(raw: String): Pair<String, String>? {
         val q = normalize(raw).replace(Regex("[،,؛;]+"), " ").replace(Regex("\\s+"), " ").trim()
