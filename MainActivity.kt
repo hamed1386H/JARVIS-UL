@@ -1952,8 +1952,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun toggleAutoSms() {
         val enabled = prefs.getBoolean("auto_sms_enabled", false)
         if (enabled) {
-            prefs.edit().putBoolean("auto_sms_enabled", false).apply()
-            reply("ارسال خودکار پیامک خاموش شد.")
+            prefs.edit().putBoolean("auto_sms_enabled", false).putBoolean("auto_reply_enabled", false).apply()
+            refreshFeatureToggle(autoReplyToggleButton, "پاسخ خودکار پیامک دریافتی", false)
+            reply("ارسال خودکار پیامک و پاسخ خودکار خاموش شد.")
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
@@ -2046,7 +2047,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             reply("قابلیت تماس یا مجوز تماس فعال نیست."); return
         }
         try {
-            startActivity(Intent(Intent.ACTION_CALL, Uri.parse("tel:" + Uri.encode(number))))
+            startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
             reply("در حال تماس با $name. به‌دلیل محدودیت اندروید، متن دلخواه را باید خودت در تماس بگویی.")
         } catch (e: Exception) { reply("شروع تماس ممکن نشد: ${e.message ?: "خطای تماس"}") }
     }
@@ -2802,7 +2803,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             else reply("مجوز اعلان داده نشد؛ برای نمایش اعلان دائمی باید آن را از تنظیمات مجاز کنی")
         }
         if (requestCode == requestAutoReplyPermissions) {
-            val granted = permissions.all { permission -> ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED }
+            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
             prefs.edit().putBoolean("auto_reply_enabled", granted).apply()
             refreshFeatureToggle(autoReplyToggleButton, "پاسخ خودکار پیامک دریافتی", granted && prefs.getBoolean("auto_sms_enabled", false))
             reply(if (granted) "پاسخ خودکار پیامک دریافتی روشن شد؛ برای تولید پاسخ به اتصال هوش آنلاین نیاز دارد." else "مجوزهای لازم داده نشدند؛ پاسخ خودکار خاموش ماند.")
