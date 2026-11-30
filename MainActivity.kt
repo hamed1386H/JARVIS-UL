@@ -2671,6 +2671,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         status.text = if (onlineConfigured) "در حال اتصال امن به دستیار آنلاین…" else "در حال فکر کردن روی گوشی…"
         setJarvisMode(JarvisOrbView.Mode.THINKING)
+        val historySnapshot = try { JSONArray(conversation.toString()) } catch (_: Exception) { JSONArray() }
         executor.execute {
             try {
                 val answer = if (onlineConfigured) {
@@ -2678,17 +2679,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         agentCore.askOnline(
                             prompt.take(2400),
                             maxOutputChars = 4500,
-                            history = conversation
+                            history = historySnapshot
                         ).trim()
                     } catch (onlineError: Exception) {
                         if (!localEnabled || !localAi.isLoaded()) throw onlineError
                         runOnUiThread { status.text = "اتصال آنلاین ناموفق؛ تلاش با مدل محلی…" }
-                        val localPrompt = agentCore.buildLocalPrompt(prompt, conversation)
+                        val localPrompt = agentCore.buildLocalPrompt(prompt, historySnapshot)
                         localAi.generate(localPrompt, 180).trim()
                     }
                 } else {
                     val localPrompt = agentCore.buildLocalPrompt(prompt, conversation)
-                    localAi.generate(localPrompt, 220).trim()
+                    localAi.generate(localPrompt, 180).trim()
                 }
                 val cleaned = answer.replace(Regex("<think>[\\s\\S]*?</think>"), "").trim()
                 if (cleaned.isBlank()) throw IllegalStateException("پاسخ دستیار خالی بود.")
