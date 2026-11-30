@@ -115,7 +115,9 @@ class JarvisMemoryStore(context: Context) {
 
     fun counts(): Map<Layer, Int> = synchronized(lock) {
         val all = working.toList() + readPersistent()
-        Layer.values().associateWith { layer -> all.count { it.layer == layer } }
+        Layer.values().associateWith { layer ->
+            all.count { it.layer == layer && !it.text.startsWith("__habit_signal__:") }
+        }
     }
 
     private fun readPersistent(): List<Entry> {
