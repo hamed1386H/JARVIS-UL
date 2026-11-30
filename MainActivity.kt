@@ -423,17 +423,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showJarvisSettings() {
         val groups = arrayOf(
-            "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین", "اتصال GitHub"),
+            "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "تنظیم موتور هوش آنلاین", "اتصال GitHub"),
             "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
-            "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
+            "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی")
         )
         val actions = arrayOf(
-            arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),
+            arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),
             arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
-            arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
+            arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { clearConversation() }, { showAboutJarvis() }),
             arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() })
         )
         val scroll = ScrollView(this).apply {
@@ -445,6 +445,54 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(8))
         }
+        val toggleCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glass(Color.rgb(13, 11, 31), Color.rgb(77, 65, 139), 20)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        toggleCard.addView(TextView(this).apply {
+            text = "کلیدهای روشن / خاموش"
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.rgb(190, 174, 255))
+            setPadding(dp(5), dp(2), dp(5), dp(8))
+        })
+        fun addFeatureToggle(label: String, isEnabled: () -> Boolean, toggle: () -> Unit) {
+            lateinit var control: Button
+            fun refresh() {
+                val active = isEnabled()
+                control.text = "$label   •   " + if (active) "ON" else "OFF"
+                control.background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                    if (active) intArrayOf(Color.rgb(18, 125, 74), Color.rgb(20, 92, 63))
+                    else intArrayOf(Color.rgb(164, 43, 53), Color.rgb(111, 32, 49))
+                ).apply {
+                    cornerRadius = dp(13).toFloat()
+                    setStroke(dp(1), if (active) Color.rgb(75, 210, 135) else Color.rgb(235, 105, 115))
+                }
+            }
+            control = Button(this).apply {
+                textSize = 13f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                minHeight = dp(44)
+                minimumHeight = dp(44)
+                stateListAnimator = null
+                setOnClickListener {
+                    toggle()
+                    refresh()
+                }
+            }
+            refresh()
+            toggleCard.addView(control, LinearLayout.LayoutParams(-1, dp(44)).apply {
+                topMargin = dp(3)
+                bottomMargin = dp(3)
+            })
+        }
+        addFeatureToggle("هوش مصنوعی محلی", { prefs.getBoolean("local_ai_enabled", true) }, { toggleLocalAi() })
+        addFeatureToggle("گفتگوی زنده", { liveModeActive }, { toggleLiveMode() })
+        addFeatureToggle("گوش‌به‌زنگ", { prefs.getBoolean("wake_mode_enabled", false) && isWakeServiceRunning() }, { toggleWakeMode() })
+        panel.addView(toggleCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         lateinit var dialog: AlertDialog
         for (g in groups.indices) {
             val heading = TextView(this).apply {
@@ -2380,16 +2428,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setJarvisMode(JarvisOrbView.Mode.THINKING)
         executor.execute {
             try {
-                val historyText = buildString {
-                    val first = (conversation.length() - 8).coerceAtLeast(0)
-                    for (i in first until conversation.length()) {
-                        val item = conversation.optJSONObject(i) ?: continue
-                        val role = item.optString("role", "user")
-                        val content = item.optString("content", "").takeLast(900)
-                        append(if (role == "assistant") "JARVIS: " else "کاربر: ")
-                        append(content).append("\\n")
-                    }
-                }
                 val answer = if (onlineConfigured) {
                     try {
                         agentCore.askOnline(
