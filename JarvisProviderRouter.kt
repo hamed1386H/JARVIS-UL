@@ -133,6 +133,12 @@ class JarvisProviderRouter(context: Context) {
                 Protocol.GEMINI -> Unit
                 else -> setRequestProperty("Authorization", "Bearer " + key)
             }
+            if (p.id == "github_copilot") {
+                setRequestProperty("editor-version", "vscode/1.95.0")
+                setRequestProperty("editor-plugin-version", "copilot-chat/0.22.0")
+                setRequestProperty("copilot-integration-id", "vscode-chat")
+                setRequestProperty("user-agent", "GitHubCopilotChat/0.22.0")
+            }
         }
         try {
             val body = when (p.protocol) {
@@ -201,6 +207,12 @@ class JarvisProviderRouter(context: Context) {
                 Protocol.ANTHROPIC -> { setRequestProperty("x-api-key", key); setRequestProperty("anthropic-version", "2023-06-01") }
                 Protocol.GEMINI -> Unit
                 else -> setRequestProperty("Authorization", "Bearer " + key)
+            }
+            if (p.id == "github_copilot") {
+                setRequestProperty("editor-version", "vscode/1.95.0")
+                setRequestProperty("editor-plugin-version", "copilot-chat/0.22.0")
+                setRequestProperty("copilot-integration-id", "vscode-chat")
+                setRequestProperty("user-agent", "GitHubCopilotChat/0.22.0")
             }
         }
         try {
