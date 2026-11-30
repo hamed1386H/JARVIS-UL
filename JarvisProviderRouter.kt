@@ -25,7 +25,7 @@ class JarvisProviderRouter(context: Context) {
         Provider("cohere", "Cohere", "https://api.cohere.com/v2", "command-r7b-12-2024", Protocol.COHERE, true),
         Provider("github_copilot", "GitHub Copilot", "https://api.githubcopilot.com", "gpt-4o", Protocol.OPENAI, true),
         Provider("opencode_go", "OpenCode Go", "", "", Protocol.OPENAI, true),
-        Provider("ollama", "Ollama", "", "", Protocol.OLLAMA, false),
+        Provider("ollama", "Ollama محلی", "http://localhost:11434", "qwen2.5:1.5b", Protocol.OLLAMA, false),
         Provider("custom", "سرویس سفارشی", "", "", Protocol.OPENAI, true)
     )
 
@@ -41,7 +41,12 @@ class JarvisProviderRouter(context: Context) {
         val p = provider(id)
         val cleanEndpoint = endpoint.trim().trimEnd('/')
         if (enabled) {
-            require(cleanEndpoint.startsWith("https://", true)) { "برای امنیت، آدرس سرویس باید HTTPS باشد." }
+            val parsed = URL(cleanEndpoint)
+            val localOllamaHttp = p.protocol == Protocol.OLLAMA &&
+                parsed.protocol.equals("http", true) && parsed.host.equals("localhost", true)
+            require(parsed.protocol.equals("https", true) || localOllamaHttp) {
+                "برای امنیت، آدرس سرویس باید HTTPS باشد؛ فقط Ollama روی localhost می‌تواند HTTP باشد."
+            }
             require(model.isNotBlank() && model.length <= 200) { "نام مدل معتبر نیست." }
             if (p.needsKey) require(key.isNotBlank()) { "کلید این سرویس وارد نشده است." }
         }
