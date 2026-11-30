@@ -65,7 +65,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.build_apk == 'yes'
     runs-on: ubuntu-latest
     env:
-      JARVIS_SIGNING_CONFIGURED: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' }}
+      JARVIS_SIGNING_CONFIGURED: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' && secrets.JARVIS_EXPECTED_CERT_SHA256 != '' }}
     timeout-minutes: 180
     steps:
       - name: Checkout repository
@@ -260,16 +260,31 @@ jobs:
           test -n "$JARVIS_KEYSTORE_PATH" || { echo "Release signing key is required; refusing to create an unsigned update."; exit 1; }
           gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" assembleDebug assembleRelease
 
-      - name: Verify release certificate matches the saved JARVIS release signing key
+      - name: Verify release certificate matches the user's installed JARVIS signing key
         working-directory: jarvis-source
+        env:
+          JARVIS_EXPECTED_CERT_SHA256: ${{ secrets.JARVIS_EXPECTED_CERT_SHA256 }}
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -n "$JARVIS_EXPECTED_CERT_SHA256" || { echo "Expected installed-app certificate fingerprint is not configured; refusing to publish an update."; exit 1; }
+          EXPECTED=$(printf '%s' "$JARVIS_EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')
+          printf '%s' "$EXPECTED" | grep -Eq '^[0-9a-f]{64}
+
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-1.8.4-build-22-update-apk
+          path: |
+            jarvis-source/app/build/outputs/apk/debug/app-debug.apk
+            jarvis-source/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 90
+ || { echo "Expected certificate fingerprint must be 64 hexadecimal characters."; exit 1; }
           "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/jarvis-cert.txt"
-          ACTUAL=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/jarvis-cert.txt" | head -n1 | tr '[:upper:]' '[:lower:]')
-          EXPECTED="1aa67f659f2316427f50c4226b72c94e7c0f096463020cb3e65caa827a836d48"
+          ACTUAL=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/jarvis-cert.txt" | head -n1 | tr '[:upper:]' '[:lower:]' | tr -d ':[:space:]')
           test "$ACTUAL" = "$EXPECTED" || { echo "Signing certificate mismatch; refusing to publish APK."; exit 1; }
-          echo "Release certificate matches the saved JARVIS 1.7.7 fingerprint."
+          echo "Release certificate matches the user-configured installed-app fingerprint."
 
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
