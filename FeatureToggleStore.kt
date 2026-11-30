@@ -37,7 +37,7 @@ class FeatureToggleStore(context: Context) {
         PROVIDER_FALLBACK("feature_provider_fallback", "تعویض خودکار سرویس هوش مصنوعی", true),
         LITERT_LM("feature_litert_lm", "مدل آفلاین LiteRT-LM", false),
         OLLAMA("feature_ollama", "اتصال محلی Ollama", false),
-        MULTI_STEP_AGENT("feature_multi_step_agent", "اجرای دستورات چندمرحله‌ای", false),
+        MULTI_STEP_AGENT("feature_multi_step_agent", "اجرای دستورات چندمرحله‌ای", true, true),
         ROUTINE_AUTOMATION("feature_routine_automation", "روتین‌ها و خودکارسازی", false),
         GITHUB_AGENT("feature_github_agent", "عامل GitHub", true),
         SELF_REPAIR("feature_self_repair", "خودترمیم و خودارتقایی", true),
