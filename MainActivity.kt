@@ -2209,9 +2209,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setTitle("تأیید تایپ متن")
             .setMessage("این متن فقط در فیلد فعال و غیررمز عبور وارد شود؟\n\n" + textToType.take(1000))
             .setPositiveButton("تأیید و تایپ") { _, _ ->
-                val success = JarvisScreenVisionService.typeTextInFocusedField(textToType)
-                reply(if (success) "متن در فیلد فعال وارد شد؛ ارسال یا ثبت آن را خودت انجام بده."
-                    else "فیلد متنی فعال پیدا نشد یا برنامه اجازه تایپ نداد.")
+                status.text = "در حال بازگشت به برنامه قبلی برای تایپ…"
+                moveTaskToBack(true)
+                status.postDelayed({
+                    val success = JarvisScreenVisionService.typeTextInFocusedField(textToType)
+                    runOnUiThread {
+                        reply(if (success) "متن در فیلد فعال برنامه قبلی وارد شد؛ ارسال یا ثبت آن را خودت انجام بده."
+                            else "فیلد متنی فعال در برنامه قبلی پیدا نشد یا برنامه اجازه تایپ نداد.")
+                    }
+                }, 650L)
             }
             .setNegativeButton("لغو", null)
             .show()
@@ -2253,7 +2259,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setTitle("اجازه تحلیل تصویر صفحه")
             .setMessage("یک تصویر موقت از صفحه فعلی گرفته و برای سرویس هوش مصنوعی فعال ارسال می‌شود. ممکن است تصویر شامل اطلاعات خصوصی باشد. تصویر روی گوشی ذخیره نمی‌شود. ادامه می‌دهی؟")
             .setPositiveButton("اجازه می‌دهم") { _, _ ->
-                status.text = "در حال ثبت تصویر امن صفحه…"
+                status.text = "JARVIS به پس‌زمینه می‌رود تا برنامه قبلی ثبت شود…"
+                moveTaskToBack(true)
+                status.postDelayed({
                 JarvisScreenVisionService.requestScreenshot { image, error ->
                     runOnUiThread {
                         if (image.isNullOrBlank()) {
@@ -2276,6 +2284,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         }
                     }
                 }
+                }, 650L)
             }
             .setNegativeButton("انصراف", null)
             .show()
