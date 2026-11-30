@@ -5,6 +5,11 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.content.Context
+import android.graphics.Bitmap
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.provider.Settings
 import android.text.TextUtils
 
@@ -14,6 +19,7 @@ class JarvisScreenVisionService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        instance = this
         serviceInfo = serviceInfo.apply {
             eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
             feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
@@ -67,9 +73,65 @@ class JarvisScreenVisionService : AccessibilityService() {
         }
     }
 
+    fun captureScreenshot(callback: (String?, String?) -> Unit) {
+        if (Build.VERSION.SDK_INT < 30) {
+            callback(null, "این نسخه اندروید از ثبت تصویر امن صفحه پشتیبانی نمی‌کند.")
+            return
+        }
+        try {
+            takeScreenshot(DisplayManager.DEFAULT_DISPLAY, mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        var bitmap: Bitmap? = null
+                        try {
+                            val hardwareBitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                            bitmap = hardwareBitmap?.copy(Bitmap.Config.ARGB_8888, false)
+                            hardwareBitmap?.recycle()
+                            screenshot.hardwareBuffer.close()
+                            if (bitmap == null) {
+                                callback(null, "ساخت تصویر از صفحه ناموفق بود.")
+                                return
+                            }
+                            val output = ByteArrayOutputStream()
+                            bitmap.compress(Bitmap.CompressFormat.JPEG, 72, output)
+                            val bytes = output.toByteArray()
+                            if (bytes.size > 1_500_000) {
+                                callback(null, "تصویر صفحه بیش از حد بزرگ است؛ ابتدا صفحه را ساده‌تر کن.")
+                                return
+                            }
+                            callback(Base64.encodeToString(bytes, Base64.NO_WRAP), null)
+                        } catch (e: Exception) {
+                            try { screenshot.hardwareBuffer.close() } catch (_: Exception) { }
+                            callback(null, "ثبت تصویر صفحه ناموفق بود: " + (e.message ?: "خطای نامشخص"))
+                        } finally {
+                            bitmap?.recycle()
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        callback(null, "اندروید اجازه ثبت تصویر صفحه را نداد (کد " + errorCode + ").")
+                    }
+                })
+        } catch (e: Exception) {
+            callback(null, "درخواست تصویر صفحه ناموفق بود: " + (e.message ?: "خطای نامشخص"))
+        }
+    }
+
     override fun onInterrupt() {}
 
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
+
     companion object {
+        @Volatile private var instance: JarvisScreenVisionService? = null
+
+        fun requestScreenshot(callback: (String?, String?) -> Unit) {
+            val service = instance
+            if (service == null) callback(null, "سرویس خواندن صفحه فعال نیست.")
+            else service.captureScreenshot(callback)
+        }
         const val PREFS = "jarvis_screen_vision"
         const val KEY_PACKAGE = "package"
         const val KEY_SNAPSHOT = "snapshot"
