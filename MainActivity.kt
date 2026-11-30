@@ -483,7 +483,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "کنترل قابلیت‌ها" to arrayOf("مرکز کنترل ON/OFF"),
             "نمایشگر شناور" to arrayOf("تنظیمات کامل Dynamic Island"),
             "خودساز و خودارتقایی" to arrayOf("ورود به مرکز برنامه‌نویسی و خودترمیم JARVIS"),
-            "حافظه JARVIS" to arrayOf("مدیریت حافظه چهارلایه و اطلاعات ذخیره‌شده")
+            "حافظه JARVIS" to arrayOf("مدیریت حافظه چهارلایه و اطلاعات ذخیره‌شده"),
+            "بینایی و درک صفحه" to arrayOf("فعال‌سازی دسترسی خواندن صفحه", "خواندن محتوای صفحه فعلی")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { showProviderRouterSettings() }),
@@ -494,7 +495,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             arrayOf<() -> Unit>({ showFeatureToggleCenter() }),
             arrayOf<() -> Unit>({ startActivity(Intent(this, DynamicIslandSettingsActivity::class.java)) }),
             arrayOf<() -> Unit>({ showSelfRepairConsole() }),
-            arrayOf<() -> Unit>({ showMemoryCenter() })
+            arrayOf<() -> Unit>({ showMemoryCenter() }),
+            arrayOf<() -> Unit>({ openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }, { readCurrentScreen() })
         )
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -2117,6 +2119,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         source.removeExtra(Intent.EXTRA_HTML_TEXT)
     }
 
+
+    private fun handleScreenReadCommand(raw: String): Boolean {
+        val q = normalize(raw)
+        val requested = listOf("صفحه رو بخون", "صفحه را بخوان", "الان چی روی صفحه است",
+            "محتوای صفحه", "صفحه فعلی را بخوان", "این صفحه چیه").any { q.contains(normalize(it)) }
+        if (!requested) return false
+        readCurrentScreen()
+        return true
+    }
+
+    private fun readCurrentScreen() {
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.SCREEN_VISION)) {
+            reply("قابلیت خواندن صفحه خاموش است.")
+            return
+        }
+        if (!JarvisScreenVisionService.isEnabled(this)) {
+            reply("برای خواندن صفحه باید دسترسی Accessibility را خودت در تنظیمات اندروید برای JARVIS فعال کنی.")
+            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) { }
+            return
+        }
+        val snapshot = JarvisScreenVisionService.latestSnapshot(this)
+        reply(snapshot)
+    }
+
     private fun handleMemoryCommand(raw: String): Boolean {
         val normalized = normalize(raw).trim()
         val rememberPhrases = listOf("یادت باشه", "به خاطر بسپار", "ذخیره کن", "این را به یاد داشته باش")
@@ -2261,6 +2287,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun handleCommand(raw: String) {
         if (handleMemoryCommand(raw)) return
+        if (handleScreenReadCommand(raw)) return
         val q = normalize(raw).trim()
         if (q == normalize("تأیید اصلاحیه") || q == normalize("تایید اصلاحیه")) {
             approvePendingSelfRepair()
