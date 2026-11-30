@@ -1887,7 +1887,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handleDirectWeatherQuery(raw: String): Boolean {
         val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
         if (!listOf("هواشناسی", "آب و هوا", "اب و هوا", "وضعیت هوا").any { q.contains(it) }) return false
-        val city = Regex("""(?:برای|در)\\s+(.+?)(?:\\s+(?:رو|را))?(?:\\s+(?:چک|بررسی|ببین))?$""").find(q)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: prefs.getString("weather_city", "").orEmpty().trim()
+        val city = Regex("""(?:برای|در)\s+(.+?)(?:\s+(?:رو|را))?(?:\s+(?:چک|بررسی|ببین))?$""").find(q)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: prefs.getString("weather_city", "").orEmpty().trim()
         if (city.isBlank()) { reply("نام شهر را بگو؛ مثلاً: هواشناسی ورای را چک کن."); return true }
         reply("در حال بررسی آب‌وهوای $city…")
         automationExecutor.execute {
@@ -1919,7 +1919,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
         val intent = q.contains("گوگل") || q.contains("سرچ کن") || q.contains("جستجو کن") || q.contains("جست‌وجو کن") || q.startsWith("بگرد دنبال")
         if (!intent) return false
-        val query = q.replace(Regex("""^(?:لطفا\\s*)?(?:در\\s+گوگل\\s+)?(?:جستجو|جست‌وجو|سرچ)\\s*(?:کن|بکن)?\\s*"""), "").replace(Regex("""\\s+(?:در\\s+گوگل|با\\s+گوگل)$"""), "").trim()
+        val query = q.replace(Regex("""^(?:لطفا\s*)?(?:در\s+گوگل\s+)?(?:جستجو|جست‌وجو|سرچ)\s*(?:کن|بکن)?\s*"""), "").replace(Regex("""\s+(?:در\s+گوگل|با\s+گوگل)$"""), "").trim()
         if (query.isBlank()) { reply("موضوع جست‌وجو را هم بگو."); return true }
         reply("در حال جست‌وجوی «$query»؛ نتیجه را همین‌جا می‌نویسم.")
         automationExecutor.execute {
