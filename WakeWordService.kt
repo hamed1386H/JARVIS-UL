@@ -176,7 +176,7 @@ class WakeWordService : Service() {
                 val wakePhrases = listOf("جارویس", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن")
                 if (wakePhrases.any { heard.contains(it) }) {
                     running.set(false)
-                    updateNotification("جارویس بیدار شد؛ برای فرمان دادن اعلان را لمس کن", wakeDetected = true)
+                    updateNotification("جارویس بیدار شد؛ اگر برنامه باز است خودکار گوش می‌دهد، وگرنه اعلان را لمس کن", wakeDetected = true)
                     sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
                     break
                 }
