@@ -75,8 +75,8 @@ class JarvisAgentCore(context: Context) {
 
         val connection = (URL(target).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 20000
-            readTimeout = 60000
+            connectTimeout = 8000
+            readTimeout = 25000
             doOutput = true
             useCaches = false
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -97,12 +97,12 @@ class JarvisAgentCore(context: Context) {
                 val lastItem = history.optJSONObject(history.length() - 1)
                 val historyEnd = if (lastItem?.optString("role") == "user" &&
                     lastItem.optString("content").trim() == userText.trim()) history.length() - 1 else history.length()
-                val first = (historyEnd - 8).coerceAtLeast(0)
+                val first = (historyEnd - 6).coerceAtLeast(0)
                 for (i in first until historyEnd) {
                     val item = history.optJSONObject(i) ?: continue
                     val role = item.optString("role", "")
                     if (role != "user" && role != "assistant") continue
-                    val content = item.optString("content", "").takeLast(2500)
+                    val content = item.optString("content", "").takeLast(1200)
                     if (content.isNotBlank()) {
                         messages.put(JSONObject().put("role", role).put("content", content))
                     }
