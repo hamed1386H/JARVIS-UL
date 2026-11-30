@@ -17,6 +17,7 @@ class JarvisNotificationListener : NotificationListenerService() {
         sendBroadcast(Intent(DynamicIslandService.ACTION_NOTIFICATION).setPackage(packageName)
             .putExtra(DynamicIslandService.EXTRA_APP, app)
             .putExtra(DynamicIslandService.EXTRA_TITLE, title)
-            .putExtra(DynamicIslandService.EXTRA_TEXT, text))
+            .putExtra(DynamicIslandService.EXTRA_TEXT, text)
+            .putExtra(DynamicIslandService.EXTRA_CONTENT_INTENT, sbn.notification.contentIntent))
     }
 }
