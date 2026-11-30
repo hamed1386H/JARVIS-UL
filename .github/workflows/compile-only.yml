@@ -89,14 +89,17 @@ jobs:
       - name: Align Kotlin bytecode target with Android Java target
         run: |
           cat > "$RUNNER_TEMP/jvm-target.init.gradle" <<'EOF'
-          allprojects {
-            tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
-              sourceCompatibility = "17"
-              targetCompatibility = "17"
-            }
-            tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach {
-              if (hasProperty("kotlinOptions")) {
-                kotlinOptions.jvmTarget = "17"
+          gradle.projectsEvaluated {
+            allprojects {
+              tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach { task ->
+                if (task.hasProperty("kotlinOptions")) {
+                  task.kotlinOptions.jvmTarget = "1.8"
+                }
+                if (task.hasProperty("compilerOptions")) {
+                  try {
+                    task.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8)
+                  } catch (ignored) { }
+                }
               }
             }
           }
