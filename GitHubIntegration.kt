@@ -249,8 +249,7 @@ $filePayload
                             worker.execute {
                                 try {
                                     for ((path, content) in proposed) {
-                                        val current = api.getContentObject(owner, repo, path)
-                                        api.updateFile(owner, repo, path, content, "JARVIS AI: implement requested change", current.optString("sha"))
+                                        api.updateFile(owner, repo, path, content, "JARVIS AI: implement requested change")
                                     }
                                     activity.runOnUiThread { if (!activity.isFinishing) status.text = "تغییرهای تأییدشده با موفقیت روی main ثبت شدند: ${proposed.size} فایل. برای استفاده، نسخه جدید باید Build و نصب شود." }
                                 } catch (e: Exception) {
