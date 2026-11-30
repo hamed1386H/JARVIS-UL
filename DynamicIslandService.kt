@@ -43,6 +43,7 @@ class DynamicIslandService : Service() {
     private var initialX = 0
     private var initialY = 0
     private var dragMoved = false
+    private var lastTapAt = 0L
     private var pulseAnimator: ValueAnimator? = null
     private var pulseDuration = -1L
     private val gestureHandler = Handler(Looper.getMainLooper())
@@ -237,7 +238,16 @@ class DynamicIslandService : Service() {
                     }
                     MotionEvent.ACTION_UP -> {
                         gestureHandler.removeCallbacks(longPressAction)
-                        if (!dragMoved && !longPressTriggered) touchedView.performClick()
+                        if (!dragMoved && !longPressTriggered) {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (expanded && lastTapAt > 0L && now - lastTapAt < 450L) {
+                                lastTapAt = 0L
+                                openFeatureCenter()
+                            } else {
+                                lastTapAt = now
+                                touchedView.performClick()
+                            }
+                        }
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> {
@@ -280,6 +290,14 @@ class DynamicIslandService : Service() {
     private fun openIslandSettings() {
         try {
             startActivity(Intent(this, DynamicIslandSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) { }
+    }
+
+    private fun openFeatureCenter() {
+        try {
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("open_feature_center", true))
         } catch (_: Exception) { }
     }
 
