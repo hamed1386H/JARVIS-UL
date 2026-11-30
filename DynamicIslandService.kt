@@ -16,18 +16,39 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
+import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.max
 
 class DynamicIslandService : Service() {
     private var windowManager: WindowManager? = null
-    private var island: TextView? = null
+    private var island: LinearLayout? = null
+    private var title: TextView? = null
+    private var detail: TextView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private val prefs by lazy { getSharedPreferences("cht_ai", Context.MODE_PRIVATE) }
+
     private val modeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            val label = intent?.getStringExtra(EXTRA_LABEL) ?: return
-            island?.text = label
-            val color = intent.getIntExtra(EXTRA_COLOR, Color.rgb(115, 91, 225))
-            (island?.background as? GradientDrawable)?.setStroke(2, color)
+            when (intent?.action) {
+                ACTION_MODE -> {
+                    title?.text = intent.getStringExtra(EXTRA_LABEL) ?: return
+                    val color = intent.getIntExtra(EXTRA_COLOR, Color.rgb(115, 91, 225))
+                    applyStyle(color)
+                }
+                ACTION_NOTIFICATION -> {
+                    val app = intent.getStringExtra(EXTRA_APP).orEmpty()
+                    val label = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+                    val body = intent.getStringExtra(EXTRA_TEXT).orEmpty()
+                    title?.text = if (app.isBlank()) "اعلان جدید" else app
+                    detail?.text = listOf(label, body).filter { it.isNotBlank() }.joinToString(" · ")
+                    detail?.visibility = if (detail?.text.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE
+                    applyStyle(prefs.getInt(KEY_COLOR, Color.rgb(115, 91, 225)))
+                }
+                ACTION_STYLE -> applyStyle(prefs.getInt(KEY_COLOR, Color.rgb(115, 91, 225)))
+            }
         }
     }
 
@@ -45,7 +66,7 @@ class DynamicIslandService : Service() {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(open).setOngoing(true).build())
         showIsland()
-        val filter = IntentFilter(ACTION_MODE)
+        val filter = IntentFilter().apply { addAction(ACTION_MODE); addAction(ACTION_NOTIFICATION); addAction(ACTION_STYLE) }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(modeReceiver, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(modeReceiver, filter)
     }
@@ -53,45 +74,78 @@ class DynamicIslandService : Service() {
     private fun showIsland() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
-        island = TextView(this).apply {
+        title = TextView(this).apply {
             text = "●  JARVIS  ·  آماده‌باش"
-            textSize = 12f
-            gravity = Gravity.CENTER
+            textSize = 12f; gravity = Gravity.CENTER
             setTextColor(Color.rgb(226, 225, 255))
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }
+        detail = TextView(this).apply {
+            textSize = 10f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(180, 190, 220))
+            maxLines = 2
+            visibility = android.view.View.GONE
+        }
+        island = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
             setPadding(34, 15, 34, 15)
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(8, 8, 25))
-                cornerRadius = 100f
-                setStroke(2, Color.rgb(115, 91, 225))
-            }
+            addView(title, LinearLayout.LayoutParams(-1, -2))
+            addView(detail, LinearLayout.LayoutParams(-1, -2))
             elevation = 18f
             setOnClickListener {
                 val launch = Intent(this@DynamicIslandService, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 startActivity(launch)
             }
+            setOnTouchListener { _, event ->
+                val lp = params ?: return@setOnTouchListener false
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; startX = lp.x; startY = lp.y; true }
+                    MotionEvent.ACTION_MOVE -> {
+                        lp.x = startX + (event.rawX - downX).toInt()
+                        lp.y = max(0, startY + (event.rawY - downY).toInt())
+                        try { windowManager?.updateViewLayout(island, lp) } catch (_: Exception) { }
+                        true
+                    }
+                    else -> false
+                }
+            }
         }
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else WindowManager.LayoutParams.TYPE_PHONE
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            type, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = (resources.displayMetrics.density * 12).toInt()
+            x = prefs.getInt(KEY_X, 0); y = prefs.getInt(KEY_Y, (resources.displayMetrics.density * 12).toInt())
         }
+        applyStyle(prefs.getInt(KEY_COLOR, Color.rgb(115, 91, 225)))
         try { windowManager?.addView(island, params) } catch (_: Exception) { stopSelf() }
     }
+
+    private fun applyStyle(color: Int) {
+        val scale = prefs.getInt(KEY_SCALE, 100).coerceIn(70, 160) / 100f
+        val opacity = prefs.getInt(KEY_OPACITY, 95).coerceIn(30, 100) / 100f
+        island?.setPadding((34 * scale).toInt(), (15 * scale).toInt(), (34 * scale).toInt(), (15 * scale).toInt())
+        title?.textSize = 12f * scale
+        detail?.textSize = 10f * scale
+        (island?.background as? GradientDrawable)?.setStroke(2, color)
+        island?.background = GradientDrawable().apply {
+            setColor(Color.argb((245 * opacity).toInt(), 8, 8, 25))
+            cornerRadius = 100f
+            setStroke(2, color)
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     override fun onDestroy() {
         try { island?.let { windowManager?.removeView(it) } } catch (_: Exception) { }
         try { unregisterReceiver(modeReceiver) } catch (_: Exception) { }
-        island = null
-        windowManager = null
+        island = null; windowManager = null
         super.onDestroy()
     }
 
@@ -101,7 +155,18 @@ class DynamicIslandService : Service() {
         private const val CHANNEL_ID = "jarvis_dynamic_island"
         private const val NOTIFICATION_ID = 8418
         const val ACTION_MODE = "com.chtai.assistant.DYNAMIC_ISLAND_MODE"
+        const val ACTION_NOTIFICATION = "com.chtai.assistant.DYNAMIC_ISLAND_NOTIFICATION"
+        const val ACTION_STYLE = "com.chtai.assistant.DYNAMIC_ISLAND_STYLE"
         const val EXTRA_LABEL = "label"
         const val EXTRA_COLOR = "color"
+        const val EXTRA_APP = "app"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_TEXT = "text"
+        const val KEY_COLOR = "island_color"
+        const val KEY_SCALE = "island_scale"
+        const val KEY_OPACITY = "island_opacity"
+        const val KEY_X = "island_x"
+        const val KEY_Y = "island_y"
+        private var downX = 0f; private var downY = 0f; private var startX = 0; private var startY = 0
     }
 }

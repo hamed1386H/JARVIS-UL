@@ -492,7 +492,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
-            "نمایش و جلوه‌های ۸بعدی" to arrayOf("روشن / خاموش کردن داینامیک آیلند شناور")
+            "نمایش و جلوه‌های ۸بعدی" to arrayOf("روشن / خاموش کردن داینامیک آیلند شناور", "شخصی‌سازی داینامیک آیلند", "فعال‌سازی اعلان‌ها در داینامیک")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),
@@ -500,7 +500,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
             arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() }),
-            arrayOf<() -> Unit>({ toggleDynamicIsland() })
+            arrayOf<() -> Unit>({ toggleDynamicIsland() }, { showDynamicIslandCustomization() }, { openNotificationAccessSettings() })
         )
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -565,6 +565,50 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setPositiveButton("بستن", null)
             .create()
         dialog.show()
+    }
+
+    private fun openNotificationAccessSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            reply("در تنظیمات اعلان اندروید، دسترسی JARVIS را فعال کن و به برنامه برگرد.")
+        } catch (e: Exception) {
+            reply("باز کردن تنظیمات اعلان ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
+        }
+    }
+
+    private fun showDynamicIslandCustomization() {
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(8)) }
+        val colorNames = arrayOf("بنفش", "آبی", "فیروزه‌ای", "سبز", "قرمز")
+        val colors = intArrayOf(Color.rgb(115,91,225), Color.rgb(50,130,245), Color.rgb(30,200,210), Color.rgb(50,190,120), Color.rgb(225,70,95))
+        val prefs = getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
+        val colorIndex = colors.indexOf(prefs.getInt("island_color", colors[0])).coerceAtLeast(0)
+        val colorPicker = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, colorNames); setSelection(colorIndex) }
+        content.addView(TextView(this).apply { text = "رنگ"; setTextColor(Color.WHITE) }); content.addView(colorPicker)
+        fun addSlider(label: String, key: String, min: Int, max: Int, default: Int) {
+            content.addView(TextView(this).apply { text = label; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, 0) })
+            val seek = SeekBar(this).apply { this.max = max-min; progress = (prefs.getInt(key, default)-min).coerceIn(0,max-min) }
+            content.addView(seek)
+            seek.tag = key
+        }
+        addSlider("اندازه", "island_scale", 70, 160, 100)
+        addSlider("شفافیت", "island_opacity", 30, 100, 95)
+        addSlider("موقعیت افقی", "island_x", -500, 500, 0)
+        addSlider("موقعیت عمودی", "island_y", 0, 1200, dp(12))
+        AlertDialog.Builder(this).setTitle("شخصی‌سازی داینامیک آیلند").setView(ScrollView(this).apply { addView(content) })
+            .setPositiveButton("ذخیره") { _, _ ->
+                val editor = prefs.edit().putInt("island_color", colors[colorPicker.selectedItemPosition])
+                for (i in 0 until content.childCount) {
+                    val v = content.getChildAt(i)
+                    if (v is SeekBar) {
+                        val key = v.tag as String
+                        val min = when (key) { "island_scale" -> 70; "island_opacity" -> 30; "island_x" -> -500; else -> 0 }
+                        editor.putInt(key, v.progress + min)
+                    }
+                }
+                editor.apply()
+                sendBroadcast(Intent(DynamicIslandService.ACTION_STYLE).setPackage(packageName))
+                reply("تنظیمات داینامیک آیلند ذخیره شد.")
+            }.setNegativeButton("لغو", null).show()
     }
 
     private fun toggleDynamicIsland() {
