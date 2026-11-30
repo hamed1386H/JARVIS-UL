@@ -55,6 +55,10 @@ class JarvisRoutineStore(context: Context) {
         all().forEach { schedule(it) }
     }
 
+    @Synchronized fun cancelAllAlarms() {
+        all().forEach { cancelAlarm(it.id) }
+    }
+
     private fun save(items: List<Routine>) {
         val array = JSONArray()
         items.forEach { item ->
