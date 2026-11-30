@@ -1186,12 +1186,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             destroySpeechRecognizer()
             setJarvisMode(JarvisOrbView.Mode.IDLE)
             status.text = "گفتگوی زنده متوقف شد"
+            updateIslandMicStatus("مکالمه زنده متوقف شد", false)
             return
         }
         liveModeActive = true
         setLiveAudioCommunicationMode(true)
         status.text = "گفتگوی زنده فعال شد؛ حذف پژواک بلندگو فعال شد؛ صحبت کن…"
         beginListening()
+        updateIslandMicStatus("مکالمه زنده فعال شد", true)
     }
 
     private fun cancelLiveRestart() {
@@ -3229,6 +3231,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setPositiveButton("تأیید و اجرا") { _, _ -> handleCommand(command) }
             .setNegativeButton("لغو") { _, _ -> reply("اجرای فرمان لغو شد") }
             .show()
+    }
+
+    private fun updateIslandMicStatus(message: String, active: Boolean) {
+        val islandPrefs = getSharedPreferences(DynamicIslandService.PREFS, Context.MODE_PRIVATE)
+        if (!islandPrefs.getBoolean(DynamicIslandService.KEY_ENABLED, false)) return
+        try {
+            val update = Intent(this, DynamicIslandService::class.java)
+                .setAction(DynamicIslandService.ACTION_UPDATE)
+                .putExtra(DynamicIslandService.EXTRA_MESSAGE, message)
+                .putExtra(DynamicIslandService.EXTRA_MIC_ACTIVE, active)
+            ContextCompat.startForegroundService(this, update)
+        } catch (_: Exception) { }
     }
 
     private fun updateIslandDownloadStatus(message: String, active: Boolean) {
