@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.provider.ContactsContract
+import android.telephony.SmsManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.RecognitionListener
@@ -98,6 +99,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val requestDownloadFolder = 108
     private val requestSmsContacts = 109
     private val requestMusicPermission = 110
+    private val requestSmsSendPermission = 111
     private var pendingSmsRecipient = ""
     private var pendingSmsBody = ""
     private val PREF_DOWNLOAD_TREE = "jarvis_download_tree_uri"
@@ -492,6 +494,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addFeatureToggle("هوش مصنوعی محلی", { prefs.getBoolean("local_ai_enabled", true) }, { toggleLocalAi() })
         addFeatureToggle("گفتگوی زنده", { liveModeActive }, { toggleLiveMode() })
         addFeatureToggle("گوش‌به‌زنگ", { prefs.getBoolean("wake_mode_enabled", false) }, { toggleWakeMode() })
+        addFeatureToggle("ارسال خودکار پیامک", { prefs.getBoolean("auto_sms_enabled", false) }, { toggleAutoSms() })
         panel.addView(toggleCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         lateinit var dialog: AlertDialog
         for (g in groups.indices) {
@@ -1867,13 +1870,37 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return Pair(recipient, body)
     }
 
+    private fun toggleAutoSms() {
+        val enabled = prefs.getBoolean("auto_sms_enabled", false)
+        if (enabled) {
+            prefs.edit().putBoolean("auto_sms_enabled", false).apply()
+            reply("ارسال خودکار پیامک خاموش شد.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("auto_sms_enabled", true).apply()
+            reply("ارسال خودکار پیامک روشن شد.")
+            return
+        }
+        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), requestSmsSendPermission)
+    }
+
     private fun beginSmsFlow(recipient: String, body: String) {
         if (recipient.isBlank() || body.isBlank()) return
+        if (!prefs.getBoolean("auto_sms_enabled", false)) {
+            reply("ارسال خودکار پیامک خاموش است؛ آن را از تنظیمات روشن کن.")
+            return
+        }
         pendingSmsRecipient = recipient
         pendingSmsBody = body
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), requestSmsContacts)
-            reply("برای پیدا کردن مخاطب، اجازه دسترسی به مخاطبین را تأیید کن.")
+            reply("برای پیدا کردن مخاطب، اجازه دسترسی به مخاطبین را بده.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), requestSmsSendPermission)
+            reply("برای ارسال پیامک، مجوز ارسال پیامک لازم است.")
             return
         }
         openSmsForContact(recipient, body)
@@ -1923,22 +1950,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         val chosen = best.first()
-        launchSmsComposer(chosen.number, body, chosen.name)
+        sendSmsAutomatically(chosen.number, body, chosen.name)
     }
 
-    private fun launchSmsComposer(number: String, body: String, contactName: String) {
+    private fun sendSmsAutomatically(number: String, body: String, contactName: String) {
+        if (!prefs.getBoolean("auto_sms_enabled", false)) {
+            reply("ارسال خودکار پیامک خاموش است؛ هیچ پیامی ارسال نشد.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            reply("مجوز ارسال پیامک در دسترس نیست؛ هیچ پیامی ارسال نشد.")
+            return
+        }
         try {
-            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).apply {
-                putExtra("sms_body", body)
-            }
-            if (intent.resolveActivity(packageManager) == null) {
-                reply("برنامه پیامک پیش‌فرض روی گوشی پیدا نشد.")
-                return
-            }
-            startActivity(intent)
-            reply("پیام برای " + contactName + " آماده شد. متن را بررسی کن و دکمه ارسال را خودت بزن.")
+            val manager = SmsManager.getDefault()
+            val parts = manager.divideMessage(body)
+            if (parts.size > 1) manager.sendMultipartTextMessage(number, null, parts, null, null)
+            else manager.sendTextMessage(number, null, body, null, null)
+            reply("پیامک به $contactName ارسال شد. تحویل نهایی ممکن است به وضعیت شبکه و اپراتور بستگی داشته باشد.")
         } catch (e: Exception) {
-            reply("بازکردن صفحه پیامک ممکن نشد: " + (e.message ?: "خطا"))
+            reply("ارسال پیامک به $contactName ناموفق بود: " + (e.message ?: "خطای ارسال"))
         }
     }
 
@@ -2559,8 +2590,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             else reply("مجوز اعلان داده نشد؛ برای نمایش اعلان دائمی باید آن را از تنظیمات مجاز کنی")
         }
         if (requestCode == requestSmsContacts) {
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) openSmsForContact(pendingSmsRecipient, pendingSmsBody)
-            else reply("بدون اجازه مخاطبین نمی‌توانم نام مخاطب را پیدا کنم.")
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) openSmsForContact(pendingSmsRecipient, pendingSmsBody)
+                else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), requestSmsSendPermission)
+            } else reply("بدون اجازه مخاطبین نمی‌توانم نام مخاطب را پیدا کنم.")
+            return
+        }
+        if (requestCode == requestSmsSendPermission) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            prefs.edit().putBoolean("auto_sms_enabled", granted).apply()
+            if (granted) {
+                reply("مجوز ارسال پیامک داده شد و ارسال خودکار روشن شد.")
+                if (pendingSmsRecipient.isNotBlank() && pendingSmsBody.isNotBlank()) openSmsForContact(pendingSmsRecipient, pendingSmsBody)
+            } else reply("مجوز ارسال پیامک داده نشد؛ ارسال خودکار خاموش ماند.")
             return
         }
         if (requestCode == requestMusicPermission) {
