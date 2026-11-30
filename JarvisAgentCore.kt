@@ -94,8 +94,11 @@ class JarvisAgentCore(context: Context) {
             val messages = JSONArray()
                 .put(JSONObject().put("role", "system").put("content", assistantSystemInstruction))
             if (history != null) {
-                val first = (history.length() - 8).coerceAtLeast(0)
-                for (i in first until history.length()) {
+                val lastItem = history.optJSONObject(history.length() - 1)
+                val historyEnd = if (lastItem?.optString("role") == "user" &&
+                    lastItem.optString("content").trim() == userText.trim()) history.length() - 1 else history.length()
+                val first = (historyEnd - 8).coerceAtLeast(0)
+                for (i in first until historyEnd) {
                     val item = history.optJSONObject(i) ?: continue
                     val role = item.optString("role", "")
                     if (role != "user" && role != "assistant") continue
