@@ -143,6 +143,28 @@ class JarvisScreenVisionService : AccessibilityService() {
             return enabled.split(':').any { TextUtils.equals(it, expected) }
         }
 
+        fun typeTextInFocusedField(text: String): Boolean {
+            if (text.isBlank() || text.length > 2000) return false
+            val service = instance ?: return false
+            val root = service.rootInActiveWindow ?: return false
+            try {
+                val target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
+                try {
+                    if (!target.isEditable || target.isPassword) return false
+                    val args = android.os.Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                    }
+                    return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                } finally {
+                    try { target.recycle() } catch (_: Exception) { }
+                }
+            } catch (_: Exception) {
+                return false
+            } finally {
+                try { root.recycle() } catch (_: Exception) { }
+            }
+        }
+
         fun latestSnapshot(context: Context): String {
             val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val app = p.getString(KEY_PACKAGE, "").orEmpty()
