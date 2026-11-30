@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.animation.ValueAnimator
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -38,6 +40,7 @@ class DynamicIslandService : Service() {
     private var initialX = 0
     private var initialY = 0
     private var dragMoved = false
+    private var pulseAnimator: ValueAnimator? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -128,12 +131,19 @@ class DynamicIslandService : Service() {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = dp(28).toFloat()
-                setColor(Color.rgb(8, 10, 20))
-                setStroke(dp(1), Color.rgb(0, 220, 150))
+                setColor(prefs.getInt(KEY_BG_COLOR, Color.rgb(8, 10, 20)))
+                setStroke(dp(1), prefs.getInt(KEY_ACCENT_COLOR, Color.rgb(0, 220, 150)))
             }
             setOnClickListener {
                 expanded = !expanded
                 renderOverlay()
+            }
+            setOnLongClickListener {
+                try {
+                    startActivity(Intent(this@DynamicIslandService, DynamicIslandSettingsActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) { }
+                true
             }
             setOnTouchListener { touchedView, event ->
                 if (!prefs.getBoolean(KEY_DRAG, true)) return@setOnTouchListener false
@@ -188,6 +198,7 @@ class DynamicIslandService : Service() {
             windowManager?.addView(view, params)
             islandView = view
             layoutParams = params
+            updatePulseAnimation()
         } catch (_: Exception) {
             islandView = null
             layoutParams = null
@@ -224,7 +235,38 @@ class DynamicIslandService : Service() {
             dp(if (prefs.getBoolean(KEY_LARGE, false)) 22 else 18),
             dp(if (prefs.getBoolean(KEY_LARGE, false)) 14 else 10)
         )
-        view.alpha = if (prefs.getBoolean(KEY_DIM, false)) 0.78f else 1f
+        val configuredOpacity = prefs.getFloat(KEY_OPACITY, 1f).coerceIn(0.45f, 1f)
+        view.alpha = configuredOpacity * if (prefs.getBoolean(KEY_DIM, false)) 0.78f else 1f
+        (view.background as? GradientDrawable)?.apply {
+            setColor(prefs.getInt(KEY_BG_COLOR, Color.rgb(8, 10, 20)))
+            setStroke(dp(1), prefs.getInt(KEY_ACCENT_COLOR, Color.rgb(0, 220, 150)))
+        }
+        updatePulseAnimation()
+    }
+
+    private fun updatePulseAnimation() {
+        val view = islandView ?: return
+        pulseAnimator?.cancel()
+        pulseAnimator = null
+        if (!prefs.getBoolean(KEY_ANIMATION, true)) {
+            val opacity = prefs.getFloat(KEY_OPACITY, 1f).coerceIn(0.45f, 1f)
+            view.alpha = opacity * if (prefs.getBoolean(KEY_DIM, false)) 0.78f else 1f
+            return
+        }
+        val duration = prefs.getLong(KEY_ANIMATION_SPEED, 1400L).coerceIn(500L, 4000L)
+        val animator = ValueAnimator.ofFloat(0.82f, 1f).apply {
+            this.duration = duration
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener {
+                val opacity = prefs.getFloat(KEY_OPACITY, 1f).coerceIn(0.45f, 1f)
+                view.alpha = opacity * (it.animatedValue as Float) *
+                    if (prefs.getBoolean(KEY_DIM, false)) 0.78f else 1f
+            }
+        }
+        pulseAnimator = animator
+        animator.start()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -233,6 +275,8 @@ class DynamicIslandService : Service() {
         try {
             islandView?.let { windowManager?.removeView(it) }
         } catch (_: Exception) { }
+        pulseAnimator?.cancel()
+        pulseAnimator = null
         islandView = null
         layoutParams = null
         isRunning = false
@@ -256,6 +300,11 @@ class DynamicIslandService : Service() {
         const val KEY_DRAG = "drag_enabled"
         const val KEY_LARGE = "large_mode"
         const val KEY_DIM = "dim_mode"
+        const val KEY_BG_COLOR = "background_color"
+        const val KEY_ACCENT_COLOR = "accent_color"
+        const val KEY_OPACITY = "opacity"
+        const val KEY_ANIMATION = "pulse_animation"
+        const val KEY_ANIMATION_SPEED = "animation_speed_ms"
         const val KEY_STATUS_AI = "status_ai_active"
         const val KEY_STATUS_MIC = "status_mic_active"
         const val KEY_STATUS_MUSIC = "status_music_active"
