@@ -101,7 +101,7 @@ jobs:
           main.write_text(m)
           PY
 
-      - name: Set JARVIS 1.7.9 version
+      - name: Set JARVIS 1.8.5 version
         run: |
           python3 - <<'PY'
           from pathlib import Path
