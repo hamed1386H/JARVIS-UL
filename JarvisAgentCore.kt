@@ -67,7 +67,7 @@ class JarvisAgentCore(context: Context) {
         پاسخ پیش‌فرض فارسی، روشن، کاربردی و متناسب با سطح دانش کاربر باشد.
     """.trimIndent()
 
-    fun askOnline(userText: String, maxInputChars: Int = 12000, maxOutputChars: Int = 12000, history: JSONArray? = null): String {
+    fun askOnline(userText: String, maxInputChars: Int = 12000, maxOutputChars: Int = 12000, history: JSONArray? = null, connectTimeoutMs: Int = 8000, readTimeoutMs: Int = 25000): String {
         require(userText.isNotBlank()) { "پیام خالی است." }
         val target = normalizedEndpoint()
         val modelName = model().trim()
@@ -75,8 +75,8 @@ class JarvisAgentCore(context: Context) {
 
         val connection = (URL(target).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 8000
-            readTimeout = 25000
+            connectTimeout = connectTimeoutMs.coerceIn(1000, 20000)
+            readTimeout = readTimeoutMs.coerceIn(3000, 60000)
             doOutput = true
             useCaches = false
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
