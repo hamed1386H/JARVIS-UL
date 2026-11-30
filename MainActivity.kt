@@ -52,6 +52,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val whisperLoadActive = java.util.concurrent.atomic.AtomicBoolean(false)
     private lateinit var log: TextView
     private lateinit var chatScroll: ScrollView
+    private lateinit var homeRoot: View
+    private lateinit var chatRoot: View
+    private var chatScreenVisible = false
     private lateinit var input: EditText
     private lateinit var tts: TextToSpeech
     private var speechRecognizer: SpeechRecognizer? = null
@@ -244,82 +247,128 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setTextColor(Color.rgb(177, 183, 215)); setPadding(dp(8), dp(2), dp(8), dp(12))
         }
         root.addView(status)
-        lateinit var composer: LinearLayout
-        lateinit var chatToggle: Button
-        val chatShell = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 22)
-            setPadding(dp(13), dp(10), dp(13), dp(10)); visibility = View.GONE
-        }
-        val chatHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        chatHeader.addView(TextView(this).apply {
-            text = "گفتگوی JARVIS"; textSize = 12f; setTextColor(Color.rgb(203, 194, 235)); typeface = Typeface.DEFAULT_BOLD
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        chatShell.addView(chatHeader)
-        val divider = View(this).apply { setBackgroundColor(Color.rgb(47, 37, 78)) }
-        chatShell.addView(divider, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(7); bottomMargin = dp(5) })
         log = TextView(this).apply {
             text = "سلام، من JARVIS هستم.\nبرای شروع، صحبت کن یا پیامت را بنویس."
-            textSize = 14f; setLineSpacing(dp(4).toFloat(), 1.02f); setTextColor(Color.rgb(235, 234, 250))
-            setPadding(dp(3), dp(4), dp(3), dp(6)); gravity = Gravity.TOP or Gravity.START
+            textSize = 15f
+            setLineSpacing(dp(5).toFloat(), 1.02f)
+            setTextColor(Color.rgb(235, 234, 250))
+            setPadding(dp(6), dp(8), dp(6), dp(10))
+            gravity = Gravity.TOP or Gravity.START
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
-        }
-        chatScroll = ScrollView(this).apply {
-            isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = true
-            addView(log); setBackgroundColor(Color.TRANSPARENT)
-        }
-        chatShell.addView(chatScroll, LinearLayout.LayoutParams(-1, dp(142)))
-        root.addView(chatShell, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
-        composer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            background = glass(Color.rgb(10, 8, 24), Color.rgb(108, 66, 185), 24)
-            setPadding(dp(8), dp(5), dp(7), dp(5)); visibility = View.GONE
         }
         input = EditText(this).apply {
-            hint = "پیامت را برای JARVIS بنویس…"; setHintTextColor(Color.rgb(130, 128, 160))
-            setTextColor(Color.WHITE); textSize = 14f; setSingleLine(true); setPadding(dp(8), dp(8), dp(8), dp(8))
-            setBackgroundColor(Color.TRANSPARENT); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            hint = "پیامت را برای JARVIS بنویس…"
+            setHintTextColor(Color.rgb(130, 128, 160))
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setSingleLine(false)
+            maxLines = 4
+            minLines = 1
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(Color.TRANSPARENT)
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
-        composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-        input.setOnFocusChangeListener { _, hasFocus ->
-            if (hasFocus) {
-                chatShell.visibility = View.VISIBLE
-                composer.visibility = View.VISIBLE
-                chatToggle.text = "بستن چت"
-                chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
-            }
+        val chatToggle = actionButton("چت تمام‌صفحه", "باز کردن گفتگوی مستقل تمام‌صفحه") {
+            showFullScreenChat()
         }
+        val bottomControls = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            orientation = LinearLayout.HORIZONTAL
+        }
+        bottomControls.addView(chatToggle, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(8) })
+        bottomControls.addView(actionButton("🎙", "شروع یا توقف گفتگوی زنده") { toggleLiveMode() },
+            LinearLayout.LayoutParams(0, dp(52), 1f))
+        root.addView(bottomControls)
+        homeRoot = root
+        setContentView(root)
+        buildChatScreen()
+    }
+
+    private fun buildChatScreen() {
+        chatRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(10))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(2, 2, 10), Color.rgb(8, 5, 22), Color.rgb(1, 3, 12))
+            )
+        }
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = glass(Color.argb(232, 12, 10, 31), Color.rgb(74, 72, 145), 18)
+            setPadding(dp(7), dp(6), dp(7), dp(6))
+        }
+        header.addView(actionButton("‹", "بازگشت به صفحه اصلی") { showHomeScreen() },
+            LinearLayout.LayoutParams(dp(46), dp(46)))
+        header.addView(TextView(this).apply {
+            text = "گفتگوی JARVIS"
+            textSize = 17f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(248, 247, 255))
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        header.addView(actionButton("⌂", "صفحه اصلی") { showHomeScreen() },
+            LinearLayout.LayoutParams(dp(46), dp(46)))
+        chatRoot.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
+
+        chatScroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_NEVER
+            isVerticalScrollBarEnabled = true
+            clipToPadding = false
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+            addView(log, ScrollView.LayoutParams(-1, -2))
+            background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 20)
+        }
+        chatRoot.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = dp(10)
+            bottomMargin = dp(10)
+        })
+
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            background = glass(Color.rgb(10, 8, 24), Color.rgb(108, 66, 185), 22)
+            setPadding(dp(8), dp(5), dp(7), dp(5))
+        }
+        composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        composer.addView(actionButton("➤", "ارسال پیام") { sendTextMessage() },
+            LinearLayout.LayoutParams(dp(50), dp(48)))
+        chatRoot.addView(composer, LinearLayout.LayoutParams(-1, -2))
         input.setOnEditorActionListener { _, actionId, event ->
             val sendByIme = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
-                (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN)
+                (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
+                    event.action == android.view.KeyEvent.ACTION_DOWN)
             if (sendByIme) { sendTextMessage(); true } else false
         }
-        composer.addView(actionButton("➤", "ارسال پیام") { sendTextMessage() }, LinearLayout.LayoutParams(dp(48), dp(44)))
-        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        chatToggle = actionButton("چت", "نمایش گفتگوی متنی") {
-            val show = chatShell.visibility != View.VISIBLE
-            chatShell.visibility = if (show) View.VISIBLE else View.GONE
-            composer.visibility = if (show) View.VISIBLE else View.GONE
-            chatToggle.text = if (show) "بستن چت" else "چت"
-            if (show) {
-                input.requestFocus()
-                input.post {
-                    chatScroll.fullScroll(View.FOCUS_DOWN)
-                    (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
-                        ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-                }
-            } else {
-                (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
-                    ?.hideSoftInputFromWindow(input.windowToken, 0)
-                input.clearFocus()
-            }
+    }
+
+    private fun showFullScreenChat() {
+        chatScreenVisible = true
+        setContentView(chatRoot)
+        input.requestFocus()
+        input.post {
+            chatScroll.fullScroll(View.FOCUS_DOWN)
+            (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
         }
-        val bottomControls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
-        bottomControls.addView(chatToggle, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
-        bottomControls.addView(actionButton("🎙", "شروع یا توقف گفتگوی زنده") { toggleLiveMode() }, LinearLayout.LayoutParams(0, dp(52), 1f))
-        root.addView(bottomControls)
-        setContentView(root)
+    }
+
+    private fun showHomeScreen() {
+        if (!::homeRoot.isInitialized) return
+        (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+            ?.hideSoftInputFromWindow(input.windowToken, 0)
+        input.clearFocus()
+        chatScreenVisible = false
+        setContentView(homeRoot)
+    }
+
+    override fun onBackPressed() {
+        if (chatScreenVisible) showHomeScreen() else super.onBackPressed()
     }
 
     private fun showJarvisMenu() {
@@ -327,7 +376,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         AlertDialog.Builder(this).setTitle("منوی JARVIS").setItems(items) { _, which ->
             when (which) {
                 0 -> { setJarvisMode(JarvisOrbView.Mode.IDLE); status.text = "برای صحبت، روی گوی نورانی بزن" }
-                1 -> status.text = "برای باز کردن گفتگوی متنی، دکمه «چت» پایین صفحه را بزن"
+                1 -> showFullScreenChat()
                 2 -> showJarvisSettings()
                 3 -> showApps()
                 4 -> AlertDialog.Builder(this).setTitle("درباره JARVIS")
