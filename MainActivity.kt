@@ -610,6 +610,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             prefs.getBoolean("wake_mode_enabled", false) || isWakeServiceRunning()
         }, { toggleWakeMode() })
         addToggle("مکالمه زنده", { liveModeActive }, { toggleLiveMode() })
+        addToggle("کنترل موسیقی", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL))
+        })
         addToggle("Read & Remember (دریافت متن از برنامه‌ها)", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.READ_REMEMBER) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.READ_REMEMBER, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.READ_REMEMBER))
         })
@@ -2291,6 +2294,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (q.contains("دسترسی") && (q.contains("همه فایل") || q.contains("تمام فایل"))) {
             requestAllFilesAccess()
+            return
+        }
+        if (isMusicControlRequest(q) && !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL)) {
+            reply("کنترل موسیقی خاموش است؛ از مرکز کنترل قابلیت‌ها آن را روشن کن.")
             return
         }
         if (isMusicControlRequest(q)) {
