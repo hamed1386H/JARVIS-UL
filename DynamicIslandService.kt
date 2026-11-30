@@ -31,6 +31,7 @@ class DynamicIslandService : Service() {
     private var detail: TextView? = null
     private var mediaRow: LinearLayout? = null
     private var notificationPendingIntent: PendingIntent? = null
+    private var answerCallPendingIntent: PendingIntent? = null
     private val recentNotifications = ArrayDeque<String>()
     private var params: WindowManager.LayoutParams? = null
     private val prefs by lazy { getSharedPreferences("cht_ai", Context.MODE_PRIVATE) }
@@ -47,6 +48,9 @@ class DynamicIslandService : Service() {
                     val app = intent.getStringExtra(EXTRA_APP).orEmpty()
                     val label = intent.getStringExtra(EXTRA_TITLE).orEmpty()
                     val body = intent.getStringExtra(EXTRA_TEXT).orEmpty()
+                    answerCallPendingIntent = if (Build.VERSION.SDK_INT >= 33)
+                        intent.getParcelableExtra(EXTRA_ANSWER_INTENT, PendingIntent::class.java)
+                    else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_ANSWER_INTENT)
                     notificationPendingIntent = if (Build.VERSION.SDK_INT >= 33)
                         intent.getParcelableExtra(EXTRA_CONTENT_INTENT, PendingIntent::class.java)
                     else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_CONTENT_INTENT)
@@ -56,6 +60,8 @@ class DynamicIslandService : Service() {
                         while (recentNotifications.size > 4) recentNotifications.removeLast()
                     }
                     title?.text = if (app.isBlank()) "اعلان جدید" else app
+                    (island?.tag as? TextView)?.visibility =
+                        if (answerCallPendingIntent != null) View.VISIBLE else View.GONE
                     detail?.text = recentNotifications.joinToString("\n")
                     detail?.visibility = if (detail?.text.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE
                     applyStyle(prefs.getInt(KEY_COLOR, Color.rgb(115, 91, 225)))
@@ -125,6 +131,21 @@ class DynamicIslandService : Service() {
                 addView(control("⏭") { sendMediaCommand { it.transportControls.skipToNext() } })
             }
             addView(mediaRow, LinearLayout.LayoutParams(-1, -2))
+            val answerButton = TextView(this@DynamicIslandService).apply {
+                text = "پاسخ به تماس"
+                textSize = 12f; gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(12, 8, 12, 8)
+                visibility = View.GONE
+                setOnClickListener {
+                    try { answerCallPendingIntent?.send() } catch (_: Exception) {
+                        detail?.text = "پاسخ تماس توسط اعلان این برنامه پشتیبانی نشد."
+                        detail?.visibility = View.VISIBLE
+                    }
+                }
+            }
+            tag = answerButton
+            addView(answerButton, LinearLayout.LayoutParams(-1, -2))
             elevation = 18f
             setOnClickListener {
                 try {
@@ -229,6 +250,7 @@ class DynamicIslandService : Service() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_TEXT = "text"
         const val EXTRA_CONTENT_INTENT = "content_intent"
+        const val EXTRA_ANSWER_INTENT = "answer_intent"
         const val KEY_COLOR = "island_color"
         const val KEY_SCALE = "island_scale"
         const val KEY_OPACITY = "island_opacity"
