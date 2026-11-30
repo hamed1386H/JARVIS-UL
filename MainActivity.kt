@@ -1389,11 +1389,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             showFeatureToggleCenter()
         }
         consumeRoutineIntent(intent)
-        if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION)) {
-            try { JarvisRoutineStore(this).rescheduleAll() } catch (e: Exception) {
-                addLog("روتین", "بازیابی یادآورها ناموفق بود: " + (e.message ?: "خطای نامشخص"))
-            }
-        }
         updatePermissionStatus()
         scanGrantedDownloadFolder()
         if (!wakeReceiverRegistered) {
