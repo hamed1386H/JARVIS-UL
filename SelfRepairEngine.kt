@@ -140,7 +140,15 @@ class SelfRepairEngine(context: Context) {
         val lines = original.lines()
         val hits = lines.indices.filter { index ->
             hints.any { hint -> lines[index].contains(hint, ignoreCase = true) }
-        }.take(18)
+        }.sortedBy { index ->
+            val line = lines[index]
+            when {
+                line.contains("fun ") && line.contains("(") -> 0
+                line.contains("private fun ") -> 0
+                line.contains("override fun ") -> 1
+                else -> 2
+            }
+        }.take(10).sorted()
         val ranges = mutableListOf<IntRange>()
         hits.forEach { index ->
             val start = (index - 10).coerceAtLeast(0)
