@@ -106,8 +106,8 @@ jobs:
           if not gradle.exists():
               raise SystemExit('app/build.gradle not found in source archive')
           content = gradle.read_text()
-          content, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 179', content, count=1)
-          content, name_count = re.subn(r'versionName\s+.*', "versionName '1.7.9'", content, count=1)
+          content, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 184022', content, count=1)
+          content, name_count = re.subn(r'versionName\s+.*', "versionName '1.8.4+build.22'", content, count=1)
           if not code_count or not name_count:
               raise SystemExit('Could not update Android versionCode/versionName')
           gradle.write_text(content)
@@ -205,7 +205,7 @@ jobs:
           test -n "$JARVIS_KEYSTORE_PATH" || { echo "Release signing key is required; refusing to create an unsigned update."; exit 1; }
           gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" assembleDebug assembleRelease
 
-      - name: Verify release certificate matches the saved JARVIS 1.7.7 signing key
+      - name: Verify release certificate matches the saved JARVIS release signing key
         working-directory: jarvis-source
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
@@ -219,7 +219,7 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-1.7.9-multi-tts-update-apk
+          name: JARVIS-1.8.4-build-22-update-apk
           path: |
             jarvis-source/app/build/outputs/apk/debug/app-debug.apk
             jarvis-source/app/build/outputs/apk/release/app-release.apk
