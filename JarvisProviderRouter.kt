@@ -87,6 +87,93 @@ class JarvisProviderRouter(context: Context) {
         throw IllegalStateException("تمام سرویس‌های فعال ناموفق بودند:\n" + failures.joinToString("\n"))
     }
 
+
+    /** Sends an ephemeral screenshot only to a user-configured vision-capable provider. */
+    fun analyzeImage(prompt: String, imageBase64: String, allowFallback: Boolean = true): String {
+        require(prompt.isNotBlank() && imageBase64.isNotBlank()) { "متن یا تصویر برای تحلیل موجود نیست." }
+        require(imageBase64.length <= 2_100_000) { "تصویر برای ارسال بیش از حد بزرگ است." }
+        val candidates = priority().map { provider(it) }.filter { p ->
+            p.protocol != Protocol.COHERE && isEnabled(p.id) && endpoint(p.id).isNotBlank() &&
+                model(p.id).isNotBlank() && (!p.needsKey || apiKey(p.id).isNotBlank())
+        }
+        if (candidates.isEmpty()) throw IllegalStateException("هیچ سرویس بینایی فعال نیست؛ Gemini، Claude، OpenAI یا یک مدل Ollama بینایی‌دار را پیکربندی کن.")
+        val failures = mutableListOf<String>()
+        for (p in candidates.take(if (allowFallback) providers.size else 1)) {
+            try { return requestImage(p, prompt, imageBase64) }
+            catch (e: Exception) { failures.add(p.title + ": " + (e.message ?: "خطای نامشخص").take(120)) }
+        }
+        throw IllegalStateException("تحلیل تصویر با سرویس‌های فعال ناموفق بود:\n" + failures.joinToString("\n"))
+    }
+
+    private fun requestImage(p: Provider, prompt: String, imageBase64: String): String {
+        val base = endpoint(p.id).trimEnd('/')
+        val key = apiKey(p.id)
+        val url = when (p.protocol) {
+            Protocol.OPENAI -> if (base.endsWith("/chat/completions")) base else base + "/chat/completions"
+            Protocol.ANTHROPIC -> if (base.endsWith("/messages")) base else base + "/messages"
+            Protocol.GEMINI -> base + "/models/" + model(p.id) + ":generateContent?key=" + URLEncoder.encode(key, "UTF-8")
+            Protocol.OLLAMA -> if (base.endsWith("/api/chat")) base else base + "/api/chat"
+            Protocol.COHERE -> throw IllegalStateException("این اتصال فعلاً ورودی تصویر را پشتیبانی نمی‌کند.")
+        }
+        val systemPrompt = "You are JARVIS, a careful screen understanding assistant. Describe only what is visible. Do not infer hidden or sensitive details. Reply in Persian."
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; connectTimeout = 8000; readTimeout = 30000
+            doOutput = true; useCaches = false
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+            if (key.isNotBlank()) when (p.protocol) {
+                Protocol.ANTHROPIC -> { setRequestProperty("x-api-key", key); setRequestProperty("anthropic-version", "2023-06-01") }
+                Protocol.GEMINI -> Unit
+                else -> setRequestProperty("Authorization", "Bearer " + key)
+            }
+        }
+        try {
+            val body = when (p.protocol) {
+                Protocol.OPENAI -> JSONObject().put("model", model(p.id))
+                    .put("messages", JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                        .put(JSONObject().put("role", "user").put("content", JSONArray()
+                            .put(JSONObject().put("type", "text").put("text", prompt.take(3000)))
+                            .put(JSONObject().put("type", "image_url").put("image_url",
+                                JSONObject().put("url", "data:image/jpeg;base64," + imageBase64)))))
+                    .put("max_tokens", 1000).toString()
+                Protocol.ANTHROPIC -> JSONObject().put("model", model(p.id)).put("max_tokens", 1000)
+                    .put("system", systemPrompt)
+                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", JSONArray()
+                        .put(JSONObject().put("type", "text").put("text", prompt.take(3000)))
+                        .put(JSONObject().put("type", "image").put("source", JSONObject()
+                            .put("type", "base64").put("media_type", "image/jpeg").put("data", imageBase64))))).toString()
+                Protocol.GEMINI -> JSONObject()
+                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
+                    .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray()
+                        .put(JSONObject().put("text", prompt.take(3000)))
+                        .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", imageBase64)))))).toString()
+                Protocol.OLLAMA -> JSONObject().put("model", model(p.id))
+                    .put("messages", JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                        .put(JSONObject().put("role", "user").put("content", prompt.take(3000)).put("images", JSONArray().put(imageBase64))))
+                    .put("stream", false).toString()
+                Protocol.COHERE -> throw IllegalStateException("Unsupported image protocol")
+            }
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("HTTP " + code + ": " + raw.take(200))
+            val json = JSONObject(raw)
+            val answer = when (p.protocol) {
+                Protocol.OPENAI -> json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+                Protocol.ANTHROPIC -> json.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
+                Protocol.GEMINI -> json.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")
+                    ?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
+                Protocol.OLLAMA -> json.optJSONObject("message")?.optString("content").orEmpty()
+                Protocol.COHERE -> ""
+            }.trim()
+            if (answer.isBlank()) throw IllegalStateException("پاسخ تحلیل تصویر خالی بود.")
+            return answer.take(8000)
+        } finally { connection.disconnect() }
+    }
+
     private fun request(p: Provider, prompt: String): String {
         val base = endpoint(p.id).trimEnd('/')
         val key = apiKey(p.id)
