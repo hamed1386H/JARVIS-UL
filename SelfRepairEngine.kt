@@ -23,7 +23,7 @@ class SelfRepairEngine(context: Context) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences("jarvis_self_repair", Context.MODE_PRIVATE)
     private val alias = "jarvis_self_repair_token_v1"
-    private val baseBranch = "fix/1.8.4-chat-ime-focus"
+    private val baseBranch = "feature/opendroid-dynamic-island-foundation"
 
     data class SourceFile(val path: String, val size: Long)
     data class RepositorySnapshot(val branch: String, val files: List<SourceFile>)
