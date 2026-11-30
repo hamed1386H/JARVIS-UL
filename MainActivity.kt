@@ -396,6 +396,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             JarvisOrbView.Mode.SPEAKING -> "♫  JARVIS در حال صحبت…"
         }
         dynamicIsland.text = label
+        try {
+            sendBroadcast(Intent(this, DynamicIslandService::class.java).setAction(DynamicIslandService.ACTION_MODE)
+                .putExtra(DynamicIslandService.EXTRA_LABEL, label)
+                .putExtra(DynamicIslandService.EXTRA_COLOR, when (mode) {
+                    JarvisOrbView.Mode.LISTENING -> Color.rgb(45, 190, 235)
+                    JarvisOrbView.Mode.THINKING -> Color.rgb(150, 91, 245)
+                    JarvisOrbView.Mode.SPEAKING -> Color.rgb(70, 205, 190)
+                    JarvisOrbView.Mode.IDLE -> Color.rgb(105, 75, 190)
+                }))
+        } catch (_: Exception) { }
         val active = mode != JarvisOrbView.Mode.IDLE
         dynamicIsland.setPadding(dp(if (active) 25 else 20), dp(if (active) 12 else 9), dp(if (active) 25 else 20), dp(if (active) 12 else 9))
         val stroke = when (mode) {
@@ -587,7 +597,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val localState = if (localAi.isLoaded()) "فعال و بارگذاری‌شده" else if (localModelFile.isFile) "فایل موجود، بارگذاری نشده" else "مدل دانلود نشده"
         val ttsState = if (!::tts.isInitialized) "ساخت‌نشده" else if (ttsReady) "آماده" else "آماده نیست"
         val wake = if (prefs.getBoolean("wake_mode_enabled", false)) "فعال (سرویس نیازمند بررسی)" else "خاموش"
-        val report = "گزارش سلامت JARVIS 1.8.5\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+        val report = "گزارش سلامت JARVIS 1.8.6\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
             "\nاندروید: " + android.os.Build.VERSION.RELEASE + " / API " + android.os.Build.VERSION.SDK_INT +
             "\nمیکروفون: " + (if (mic) "مجوز داده شده" else "مجوز داده نشده") +
             "\nدسترسی موسیقی: " + (if (music) "موجود" else "موجود نیست") +
