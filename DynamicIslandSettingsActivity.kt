@@ -62,7 +62,7 @@ class DynamicIslandSettingsActivity : Activity() {
         addToggle(root, "امکان جابه‌جایی جزیره با کشیدن", DynamicIslandService.KEY_DRAG, true)
         addSection(root, "محتوا و اطلاعات زنده")
         addToggle(root, "نمایش متن فرمان و پاسخ", DynamicIslandService.KEY_SHOW_TEXT, true)
-        addToggle(root, "نمایش موج صوتی", DynamicIslandService.KEY_SHOW_WAVE, true)
+        addToggle(root, "نمایش وضعیت میکروفون", DynamicIslandService.KEY_SHOW_WAVE, true)
         addToggle(root, "نمایش وضعیت هوش مصنوعی", DynamicIslandService.KEY_SHOW_AI, true)
         addToggle(root, "نمایش کنترل موسیقی", DynamicIslandService.KEY_SHOW_MUSIC, true)
         addToggle(root, "نمایش وضعیت دانلودها", DynamicIslandService.KEY_SHOW_DOWNLOADS, true)
