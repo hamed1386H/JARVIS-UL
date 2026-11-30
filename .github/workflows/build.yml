@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master, 'feature/self-repair-1.8.0' ]
-    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'SelfRepairEngine.kt', 'FeatureToggleStore.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
+    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'SelfRepairEngine.kt', 'FeatureToggleStore.kt', 'DynamicIslandService.kt', 'DynamicIslandSettingsActivity.kt', 'DynamicIslandBootReceiver.kt', 'FeatureToggleStore.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
 
 permissions:
   contents: read
@@ -41,6 +41,9 @@ jobs:
           install -D MusicPlaybackService.kt jarvis-source/app/src/main/java/com/chtai/assistant/MusicPlaybackService.kt
           install -D SelfRepairEngine.kt jarvis-source/app/src/main/java/com/chtai/assistant/SelfRepairEngine.kt
           install -D FeatureToggleStore.kt jarvis-source/app/src/main/java/com/chtai/assistant/FeatureToggleStore.kt
+          install -D DynamicIslandService.kt jarvis-source/app/src/main/java/com/chtai/assistant/DynamicIslandService.kt
+          install -D DynamicIslandSettingsActivity.kt jarvis-source/app/src/main/java/com/chtai/assistant/DynamicIslandSettingsActivity.kt
+          install -D DynamicIslandBootReceiver.kt jarvis-source/app/src/main/java/com/chtai/assistant/DynamicIslandBootReceiver.kt
           install -D JarvisOrbView.kt jarvis-source/app/src/main/java/com/chtai/assistant/JarvisOrbView.kt
           install -D WhisperEngine.kt jarvis-source/app/src/main/java/com/chtai/assistant/WhisperEngine.kt
           install -D jarvis_whisper.cpp jarvis-source/app/src/main/cpp/jarvis_whisper.cpp
@@ -75,6 +78,33 @@ jobs:
               else:
                   s = s.replace('</manifest>', '    <queries>\\n' + block + '\\n    </queries>\\n</manifest>')
               p.write_text(s)
+          PY
+
+      - name: Add Dynamic Island Android components
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('jarvis-source/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          permission_lines = [
+              '    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />',
+              '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />',
+          ]
+          for line in permission_lines:
+              if line.split('"')[1] not in s:
+                  s = s.replace('</manifest>', line + '\\n</manifest>')
+          if 'android:name=".DynamicIslandService"' not in s:
+              block = '''        <service android:name=".DynamicIslandService" android:exported="false" android:foregroundServiceType="specialUse">
+                      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Persistent user-controlled JARVIS floating assistant controls" />
+                  </service>
+                  <activity android:name=".DynamicIslandSettingsActivity" android:exported="false" />
+                  <receiver android:name=".DynamicIslandBootReceiver" android:enabled="true" android:exported="true">
+                      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+                  </receiver>
+          '''
+              s = s.replace('</application>', block + '</application>')
+          p.write_text(s)
           PY
 
       - name: Set JARVIS 1.8.0 version
