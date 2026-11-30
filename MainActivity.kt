@@ -633,6 +633,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 wakeCommandInProgress = false
                 pendingWakeMicPermission = false
                 pendingLiveMicPermission = false
+                voiceCaptureActive.set(false)
                 prefs.edit().putBoolean("wake_mode_enabled", false).apply()
                 cancelLiveRestart()
                 setLiveAudioCommunicationMode(false)
@@ -1719,7 +1720,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     var elapsedMs = 0
                     recorder.startRecording()
                     recordingStarted = true
-                    while (elapsedMs < 12000 && (!started || silenceMs < 720)) {
+                    while (elapsedMs < 12000 && (!started || silenceMs < 720) &&
+                        voiceCaptureActive.get() && activityVisible &&
+                        featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT)) {
                         val n = recorder.read(chunk, 0, chunk.size)
                         if (n == AudioRecord.ERROR_INVALID_OPERATION || n == AudioRecord.ERROR_BAD_VALUE ||
                             n == AudioRecord.ERROR_DEAD_OBJECT) {
@@ -1744,6 +1747,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         val level = (rms / 5000f).coerceIn(0f, 1f)
                         runOnUiThread { if (::orbView.isInitialized) orbView.setAudioLevel(level) }
                     }
+                    if (!voiceCaptureActive.get() || !activityVisible ||
+                        !featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT)) return@execute
                     if (!started) throw IllegalStateException("صدای واضحی دریافت نشد؛ نزدیک‌تر و بلندتر صحبت کن.")
                     if (recordingStarted && recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                         recorder.stop()
