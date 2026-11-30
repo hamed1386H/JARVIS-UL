@@ -4,6 +4,15 @@ name: Build JARVIS APK from source ZIP
 
 on:
   workflow_dispatch:
+    inputs:
+      build_apk:
+        description: "ساخت APK فقط پس از تأیید صریح کاربر"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
   pull_request:
     branches: [ main ]
     paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
@@ -19,7 +28,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  validate:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Validate JARVIS source inputs without building an APK
+        run: |
+          test -s JARVIS_v1.3_LocalAI_GitHub.zip
+          test -s MainActivity.kt
+          test -s JarvisAgentCore.kt
+          test -s GitHubIntegration.kt
+          test -s WakeWordService.kt
+          test -s MusicPlaybackService.kt
+          test -s .github/workflows/build.yml
+          echo "Source inputs are present. APK packaging was not started."
+
   build:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_apk == 'yes'
     runs-on: ubuntu-latest
     env:
       JARVIS_SIGNING_CONFIGURED: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' }}
