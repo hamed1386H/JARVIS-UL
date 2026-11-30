@@ -58,6 +58,9 @@ jobs:
           install -D SelfRepairEngine.kt "$ROOT/app/src/main/java/com/chtai/assistant/SelfRepairEngine.kt"
           install -D FeatureToggleStore.kt "$ROOT/app/src/main/java/com/chtai/assistant/FeatureToggleStore.kt"
           install -D JarvisMemoryStore.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisMemoryStore.kt"
+          install -D JarvisSecretStore.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisSecretStore.kt"
+          install -D JarvisProviderRouter.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisProviderRouter.kt"
+          install -D JarvisScreenVisionService.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisScreenVisionService.kt"
           install -D DynamicIslandService.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandService.kt"
           install -D DynamicIslandSettingsActivity.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandSettingsActivity.kt"
           install -D DynamicIslandBootReceiver.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandBootReceiver.kt"
@@ -111,6 +114,17 @@ jobs:
                   </receiver>
           """
             s = s.replace('</application>', dynamic_block + '</application>')
+          if 'android:name=".JarvisScreenVisionService"' not in s:
+            vision_block = """        <service android:name=".JarvisScreenVisionService"
+                    android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                    android:exported="true" android:label="JARVIS Screen Understanding">
+                <intent-filter>
+                    <action android:name="android.accessibilityservice.AccessibilityService" />
+                </intent-filter>
+                <meta-data android:name="android.accessibilityservice" android:resource="@xml/jarvis_screen_vision_service" />
+            </service>
+          """
+            s = s.replace('</application>', vision_block + '</application>')
           # Register an explicit Android share target for Read & Remember.
           if 'android.intent.action.SEND' not in s:
             activity = re.search(r'(<activity\b[^>]*android:name="\.MainActivity"[^>]*>)([\s\S]*?)(</activity>)', s)
