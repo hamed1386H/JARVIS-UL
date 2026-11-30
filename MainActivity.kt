@@ -1920,10 +1920,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
         val intent = q.contains("گوگل") || q.contains("سرچ کن") || q.contains("جستجو کن") || q.contains("جست‌وجو کن") || q.startsWith("بگرد دنبال")
         if (!intent) return false
-        val query = q.replace(Regex("""^(?:لطفا|لطفاً)?\\s*(?:برو\\s+)?(?:(?:تو|در|به)\\s+)?گوگل\\s*"""), "")
-            .replace(Regex("""^(?:لطفا|لطفاً)?\\s*(?:جستجو|جست‌وجو|سرچ)\\s*(?:کن|بکن)?\\s*"""), "")
-            .replace(Regex("""\\s+(?:جستجو|جست‌وجو|سرچ)\\s*(?:کن|بکن)?$"""), "")
-            .replace(Regex("""\\s+(?:در|تو)\\s+گوگل$"""), "").trim()
+        val query = q.replace(Regex("""^(?:لطفا|لطفاً)?\s*(?:برو\s+)?(?:(?:تو|در|به)\s+)?گوگل\s*"""), "")
+            .replace(Regex("""^(?:لطفا|لطفاً)?\s*(?:جستجو|جست‌وجو|سرچ)\s*(?:کن|بکن)?\s*"""), "")
+            .replace(Regex("""\s+(?:جستجو|جست‌وجو|سرچ)\s*(?:کن|بکن)?$"""), "")
+            .replace(Regex("""\s+(?:در|تو)\s+گوگل$"""), "").trim()
         if (query.isBlank()) { reply("موضوع جست‌وجو را هم بگو."); return true }
         reply("در حال جست‌وجوی «$query»؛ نتیجه را همین‌جا می‌نویسم.")
         automationExecutor.execute {
