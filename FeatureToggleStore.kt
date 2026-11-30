@@ -34,7 +34,7 @@ class FeatureToggleStore(context: Context) {
         MEMORY_LONG_TERM("feature_memory_long_term", "حافظه بلندمدت", true, true),
         MEMORY_HABITS("feature_memory_habits", "یادگیری عادت‌ها", true),
         MEMORY_SENSITIVE("feature_memory_sensitive", "حافظه حساس رمزنگاری‌شده", true),
-        PROVIDER_FALLBACK("feature_provider_fallback", "تعویض خودکار سرویس هوش مصنوعی", false),
+        PROVIDER_FALLBACK("feature_provider_fallback", "تعویض خودکار سرویس هوش مصنوعی", true),
         LITERT_LM("feature_litert_lm", "مدل آفلاین LiteRT-LM", false),
         OLLAMA("feature_ollama", "اتصال محلی Ollama", false),
         MULTI_STEP_AGENT("feature_multi_step_agent", "اجرای دستورات چندمرحله‌ای", false),
