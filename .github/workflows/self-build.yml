@@ -80,12 +80,18 @@ jobs:
           from pathlib import Path
           root = Path(sys.argv[1])
           app_gradle = root / "app" / "build.gradle"
+          kotlin_dsl = False
           if not app_gradle.exists():
-              raise SystemExit("app/build.gradle missing")
+              app_gradle = root / "app" / "build.gradle.kts"
+              kotlin_dsl = True
+          if not app_gradle.exists():
+              raise SystemExit("app Gradle file missing")
           gradle_text = app_gradle.read_text()
-          dependency = "implementation 'com.google.ai.edge.litertlm:litertlm-android:0.18.0'"
-          if dependency not in gradle_text:
-              gradle_text, count = re.subn(r'(dependencies\s*\{)', r'\1\n    ' + dependency, gradle_text, count=1)
+          dependency = ('implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")'
+                        if kotlin_dsl else
+                        "implementation 'com.google.ai.edge.litertlm:litertlm-android:0.18.0'")
+          if "com.google.ai.edge.litertlm:litertlm-android" not in gradle_text:
+              gradle_text, count = re.subn(r'(dependencies\s*\{)', lambda m: m.group(1) + "\n    " + dependency, gradle_text, count=1)
               if count != 1:
                   raise SystemExit("Could not add LiteRT-LM dependency")
               app_gradle.write_text(gradle_text)
@@ -95,11 +101,11 @@ jobs:
               if not path.is_file():
                   continue
               text = path.read_text(errors="ignore")
-              explicit = re.search(r"""id\s*['"]org\.jetbrains\.kotlin\.android['"]\s*version\s*['"]""", text)
+              explicit = re.search(r"""id\s*['"](org\.jetbrains\.kotlin\.android|kotlin-android)['"]\s*version\s*['"]""", text)
               classpath = re.search(r"kotlin-gradle-plugin:[0-9.]+", text)
               if explicit or classpath:
                   has_kotlin_version = True
-              text = re.sub(r"""(id\s*['"]org\.jetbrains\.kotlin\.android['"]\s*version\s*['"])[^'"]+""", r"\g<1>2.3.21", text)
+              text = re.sub(r"""(id\s*['"](?:org\.jetbrains\.kotlin\.android|kotlin-android)['"]\s*version\s*['"])[^'"]+""", r"\g<1>2.3.21", text)
               text = re.sub(r"(kotlin-gradle-plugin:)[0-9.]+", r"\g<1>2.3.21", text)
               path.write_text(text)
           catalog = root / "gradle" / "libs.versions.toml"
@@ -109,17 +115,38 @@ jobs:
                   has_kotlin_version = True
               text = re.sub(r'(?m)^(kotlin\s*=\s*")[^"]+(")', r'\g<1>2.3.21\2', text)
               catalog.write_text(text)
+          props = root / "gradle.properties"
+          if props.exists():
+              text = props.read_text()
+              if re.search(r'(?m)^kotlin_version\s*=', text):
+                  has_kotlin_version = True
+                  text = re.sub(r'(?m)^(kotlin_version\s*=\s*)[^\r\n]+', r'\g<1>2.3.21', text)
+                  props.write_text(text)
           settings = root / "settings.gradle"
+          settings_kts = root / "settings.gradle.kts"
+          if not settings.exists() and settings_kts.exists():
+              settings = settings_kts
+              kotlin_settings = True
+          else:
+              kotlin_settings = False
           if settings.exists() and not has_kotlin_version:
               text = settings.read_text()
-              if re.search(r'pluginManagement\s*\{', text):
-                  text = re.sub(r'(pluginManagement\s*\{)', r"\1\n    plugins { id 'org.jetbrains.kotlin.android' version '2.3.21' }", text, count=1)
+              if kotlin_settings:
+                  plugin_block = 'plugins { id("org.jetbrains.kotlin.android") version "2.3.21"; id("kotlin-android") version "2.3.21" }'
+                  if re.search(r'pluginManagement\s*\{', text):
+                      text = re.sub(r'(pluginManagement\s*\{)', r'\1\n    ' + plugin_block, text, count=1)
+                  else:
+                      text = 'pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() }; ' + plugin_block + ' }\n' + text
               else:
-                  text = "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() }; plugins { id 'org.jetbrains.kotlin.android' version '2.3.21' } }\n" + text
+                  plugin_block = "plugins { id 'org.jetbrains.kotlin.android' version '2.3.21'; id 'kotlin-android' version '2.3.21' }"
+                  if re.search(r'pluginManagement\s*\{', text):
+                      text = re.sub(r'(pluginManagement\s*\{)', r'\1\n    ' + plugin_block, text, count=1)
+                  else:
+                      text = "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() }; " + plugin_block + " }\n" + text
               settings.write_text(text)
           print("LiteRT-LM 0.18.0 dependency and Kotlin 2.3.21 compatibility configured.")
           PY
-          python3 - "$ROOT/app/src/main/AndroidManifest.xml" <<'PY'
+         python3 - "$ROOT/app/src/main/AndroidManifest.xml" <<'PY'
           import sys
           from pathlib import Path
           p = Path(sys.argv[1])
