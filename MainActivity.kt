@@ -3022,6 +3022,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val enabled = !prefs.getBoolean("local_ai_enabled", true)
         prefs.edit().putBoolean("local_ai_enabled", enabled).apply()
         if (enabled) {
+            if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) &&
+                liteRtModelFile.exists() && liteRtModelFile.length() >= 500_000_000L) {
+                loadLiteRtLmModel()
+                return
+            }
             val savedPath = prefs.getString("local_model_path", "") ?: ""
             val savedFile = if (savedPath.isNotBlank()) java.io.File(savedPath) else null
             val modelFile = if (savedFile != null && savedFile.isFile && savedFile.length() <= 1_800_000_000L && isValidGguf(savedFile)) savedFile else localModelFile
@@ -3030,6 +3035,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } else if (localAi.isLoaded()) reply("هوش مصنوعی محلی فعال است.") else promptRecommendedModelDownload()
         } else {
             unloadLocalModel()
+            executor.execute { liteRtLm.unload() }
         }
     }
 
