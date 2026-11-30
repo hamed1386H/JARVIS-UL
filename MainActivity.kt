@@ -456,12 +456,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (lastSpeechText == requestedText && lastTtsEvent == "درخواست پخش ارسال شد") {
                 lastTtsError = "موتور گفتار تا ۸ ثانیه شروع پخش را گزارش نکرد."
                 pendingSpeech = requestedText
-                if (true) {
-                    fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
-                } else {
-                    status.text = "موتور گفتار درخواست را پذیرفت اما پخش را شروع نکرد؛ گزارش سلامت را بررسی کن."
-                    setJarvisMode(JarvisOrbView.Mode.IDLE)
-                }
+                fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
+                continueListeningAfterSpeech()
             }
         }
         ttsPlaybackWatchdogHandler.postDelayed(ttsPlaybackWatchdogRunnable!!, 8000L)
@@ -3967,29 +3963,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) { }
         speak(message)
     }
-    private fun speak(message: String) {
-        if (!prefs.getBoolean("voice_output_enabled", true)) {
-            setJarvisMode(JarvisOrbView.Mode.IDLE)
-            if (wakePromptPending && activityVisible && !isFinishing) {
+    private fun continueListeningAfterSpeech() {
+        if (!activityVisible || isFinishing) return
+        when {
+            wakePromptPending -> {
                 wakePromptPending = false
                 wakeCommandInProgress = true
                 beginListening()
-            } else if (wakeMode && activityVisible && !isFinishing) {
+            }
+            liveModeActive -> scheduleLiveRestart()
+            wakeMode -> {
                 wakeCommandInProgress = false
                 startWakeServiceNow()
             }
+        }
+    }
+
+    private fun speak(message: String) {
+        if (!prefs.getBoolean("voice_output_enabled", true)) {
+            setJarvisMode(JarvisOrbView.Mode.IDLE)
+            continueListeningAfterSpeech()
             return
         }
         if (!::tts.isInitialized) {
             pendingSpeech = message
             status.text = "پاسخ متنی آماده است؛ موتور صدای فارسی در حال راه‌اندازی است."
             setJarvisMode(JarvisOrbView.Mode.IDLE)
+            continueListeningAfterSpeech()
             return
         }
         if (!ttsReady) {
             pendingSpeech = message
             status.text = "پاسخ متنی آماده است؛ صدای فارسی هنوز آماده نیست."
             setJarvisMode(JarvisOrbView.Mode.IDLE)
+            continueListeningAfterSpeech()
             return
         }
         lastSpeechText = message.trim()
@@ -4007,17 +4014,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
             pendingSpeech = lastSpeechText
             fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
-            if (wakePromptPending && activityVisible && !isFinishing) {
-                wakePromptPending = false
-                wakeCommandInProgress = true
-                beginListening()
-            } else if (wakeMode && activityVisible && !isFinishing) {
-                wakeCommandInProgress = false
-                startWakeServiceNow()
-            }
+            continueListeningAfterSpeech()
         } else {
             scheduleTtsPlaybackWatchdog()
-            if (liveModeActive && activityVisible) scheduleLiveRestart()
         }
     }
 
