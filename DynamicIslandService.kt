@@ -132,7 +132,7 @@ class DynamicIslandService : Service() {
             }
             setOnTouchListener { touchedView, event ->
                 if (!prefs.getBoolean(KEY_DRAG, true)) return@setOnTouchListener false
-                val params = layoutParams ?: return@setOnTouchListener false
+                val params = this@DynamicIslandService.layoutParams ?: return@setOnTouchListener false
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         dragStartX = event.rawX
