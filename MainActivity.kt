@@ -919,10 +919,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun consumeRoutineIntent(source: Intent?) {
-        val command = source?.getStringExtra(JarvisRoutineStore.EXTRA_ROUTINE_COMMAND)?.trim().orEmpty()
-        if (command.isBlank()) return
-        source?.removeExtra(JarvisRoutineStore.EXTRA_ROUTINE_COMMAND)
+        val routineId = source?.getStringExtra(JarvisRoutineStore.EXTRA_ROUTINE_ID).orEmpty()
+        if (routineId.isBlank()) return
         source?.removeExtra(JarvisRoutineStore.EXTRA_ROUTINE_ID)
+        val command = try {
+            JarvisRoutineStore(this).all().firstOrNull { it.id == routineId }?.command.orEmpty()
+        } catch (_: Exception) { "" }
+        if (command.isBlank()) {
+            reply("روتین پیدا نشد یا داده رمزنگاری‌شده آن در دسترس نیست.")
+            return
+        }
         if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION)) {
             reply("روتین‌ها خاموش هستند؛ فرمان یادآوری‌شده اجرا نشد.")
             return
