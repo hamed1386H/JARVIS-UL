@@ -3028,6 +3028,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val update = Intent(this, DynamicIslandService::class.java)
                     .setAction(DynamicIslandService.ACTION_UPDATE)
                     .putExtra(DynamicIslandService.EXTRA_MESSAGE, message)
+                    .putExtra(DynamicIslandService.EXTRA_AI_ACTIVE,
+                        (prefs.getBoolean("local_ai_enabled", true) && localAi.isLoaded()) || agentCore.isOnlineConfigured())
+                    .putExtra(DynamicIslandService.EXTRA_MIC_ACTIVE, liveModeActive || isWakeServiceRunning())
                 ContextCompat.startForegroundService(this, update)
             }
         } catch (_: Exception) { }
