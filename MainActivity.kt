@@ -1855,7 +1855,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
 
-    // SMS is deliberately handed to the system messaging app; JARVIS never sends silently.
+    // SMS sending is available only when the user explicitly enables the feature and grants Android permission.
     private fun parseSmsRequest(raw: String): Pair<String, String>? {
         val q = normalize(raw).replace(Regex("[،,؛;]+"), " ").replace(Regex("\\s+"), " ").trim()
         val recipientMatch = Regex("""به\s+(.+?)\s+(?:پیام\s*بده|پیامک\s*بده|اس\s*ام\s*اس\s*بده)""").find(q)
@@ -1967,7 +1967,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val parts = manager.divideMessage(body)
             if (parts.size > 1) manager.sendMultipartTextMessage(number, null, parts, null, null)
             else manager.sendTextMessage(number, null, body, null, null)
-            reply("پیامک به $contactName ارسال شد. تحویل نهایی ممکن است به وضعیت شبکه و اپراتور بستگی داشته باشد.")
+            reply("درخواست ارسال پیامک به $contactName ثبت شد؛ تحویل نهایی به وضعیت شبکه و اپراتور بستگی دارد.")
         } catch (e: Exception) {
             reply("ارسال پیامک به $contactName ناموفق بود: " + (e.message ?: "خطای ارسال"))
         }
