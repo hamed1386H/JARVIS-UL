@@ -98,7 +98,7 @@ jobs:
           if 'MusicPlaybackService' not in s:
               s = s.replace('</application>', '        <service android:name=".MusicPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>')
           if 'IncomingSmsReceiver' not in s:
-              receiver = '        <receiver android:name=".IncomingSmsReceiver" android:enabled="true" android:exported="true">\\n            <intent-filter android:priority="999">\\n                <action android:name="android.provider.Telephony.SMS_RECEIVED" />\\n            </intent-filter>\\n        </receiver>\\n'
+              receiver = '        <receiver android:name=".IncomingSmsReceiver" android:enabled="true" android:exported="true">\n            <intent-filter android:priority="999">\n                <action android:name="android.provider.Telephony.SMS_RECEIVED" />\n            </intent-filter>\n        </receiver>\n'
               s = s.replace('</application>', receiver + '    </application>')
           missing = []
           if 'android.speech.RecognitionService' not in s:
