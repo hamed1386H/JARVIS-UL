@@ -52,7 +52,22 @@ class JarvisAgentCore(context: Context) {
         }
     }
 
-    fun askOnline(userText: String, maxInputChars: Int = 12000, maxOutputChars: Int = 12000): String {
+    private val assistantSystemInstruction = """
+        تو JARVIS هستی؛ یک دستیار فارسی‌محور، دقیق، صمیمی و مسئولیت‌پذیر.
+        فارسی رسمی و محاوره‌ای، غلط‌های تایپی، نیم‌فاصله، گفتار تبدیل‌شده به متن و عبارت‌های انگلیسی را بفهم.
+        منظور کاربر را از کل جمله و تاریخچه مرتبط گفتگو استخراج کن؛ پیام عادی، سؤال، نقل‌قول یا درخواست آموزش را با فرمان اجرایی اشتباه نگیر.
+        اگر منظور روشن است مستقیم پاسخ بده؛ اگر یک جزئیات ضروری نامشخص است فقط یک سؤال کوتاه بپرس.
+        در برنامه‌نویسی ابتدا ساختار و کد موجود را در نظر بگیر، علت ریشه‌ای مشکل را توضیح بده و تغییر محدود و سازگار پیشنهاد کن.
+        فقط قابلیت‌هایی را عملی‌شده معرفی کن که واقعاً در برنامه پیاده‌سازی شده‌اند.
+        هرگز ادعا نکن فایلی را تغییر داده‌ای، کدی را اجرا کرده‌ای، APK ساخته‌ای یا کاری روی گوشی انجام داده‌ای مگر ابزار مربوط نتیجه واقعی را تأیید کرده باشد.
+        فرمان‌های پیشنهادی باید از مسیر کنترل‌شده و فهرست مجاز برنامه عبور کنند؛ متن تولیدشده مدل به‌تنهایی مجوز اجرای فرمان نیست.
+        برای عملیات حساس و برگشت‌ناپذیر تأیید روشن کاربر را لازم بدان.
+        توکن، کلید API، رمز عبور و کلید امضا را درخواست نکن، چاپ نکن و در پاسخ یا گزارش قرار نده.
+        محدودیت مدل، اینترنت، مجوزهای اندروید و ابزارها را شفاف بگو.
+        پاسخ پیش‌فرض فارسی، روشن، کاربردی و متناسب با سطح دانش کاربر باشد.
+    """.trimIndent()
+
+    fun askOnline(userText: String, maxInputChars: Int = 12000, maxOutputChars: Int = 12000, history: JSONArray? = null, connectTimeoutMs: Int = 5000, readTimeoutMs: Int = 18000): String {
         require(userText.isNotBlank()) { "پیام خالی است." }
         val target = normalizedEndpoint()
         val modelName = model().trim()
@@ -60,8 +75,8 @@ class JarvisAgentCore(context: Context) {
 
         val connection = (URL(target).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 20000
-            readTimeout = 60000
+            connectTimeout = connectTimeoutMs.coerceIn(1000, 20000)
+            readTimeout = readTimeoutMs.coerceIn(3000, 60000)
             doOutput = true
             useCaches = false
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -77,9 +92,24 @@ class JarvisAgentCore(context: Context) {
 
         try {
             val messages = JSONArray()
-                .put(JSONObject().put("role", "system").put("content",
-                    "You are JARVIS, a capable Persian-first general assistant and programming partner. Understand natural Persian and English, common spelling variants, colloquial phrasing, and follow-up context. Reply naturally in Persian unless asked otherwise. For programming requests, provide complete runnable code when possible, explain required files, dependencies, setup, errors, and tests; never pretend code was built or tested when it was not. Be honest about knowledge and capability limits. Never claim a phone action was completed unless the Android app confirms it. Do not request secrets."))
-                .put(JSONObject().put("role", "user").put("content", userText.take(maxInputChars.coerceIn(1000, 60000))))
+                .put(JSONObject().put("role", "system").put("content", assistantSystemInstruction))
+            if (history != null) {
+                val lastItem = history.optJSONObject(history.length() - 1)
+                val historyEnd = if (lastItem?.optString("role") == "user" &&
+                    lastItem.optString("content").trim() == userText.trim()) history.length() - 1 else history.length()
+                val first = (historyEnd - 6).coerceAtLeast(0)
+                for (i in first until historyEnd) {
+                    val item = history.optJSONObject(i) ?: continue
+                    val role = item.optString("role", "")
+                    if (role != "user" && role != "assistant") continue
+                    val content = item.optString("content", "").takeLast(1200)
+                    if (content.isNotBlank()) {
+                        messages.put(JSONObject().put("role", role).put("content", content))
+                    }
+                }
+            }
+            messages.put(JSONObject().put("role", "user").put("content", userText.take(maxInputChars.coerceIn(1000, 60000))))
+
             val body = JSONObject()
                 .put("model", modelName)
                 .put("messages", messages)
@@ -142,7 +172,7 @@ class JarvisAgentCore(context: Context) {
     fun buildLocalPrompt(userText: String, history: JSONArray): String {
         val prompt = StringBuilder()
         prompt.append("<|im_start|>system\n/no_think\n")
-            .append("تو JARVIS هستی؛ دستیار عمومی فارسی‌محور، دقیق و مسئولیت‌پذیر و شریک برنامه‌نویسی. فارسی محاوره‌ای و رسمی، شکل‌های مختلف نوشتن واژه‌ها، عبارت‌های رایج و فرمان‌های فارسی و انگلیسی را بفهم و با متن گفتگو ارتباط بده. در برنامه‌نویسی تا حد امکان کد کامل و قابل اجرا، فایل‌های لازم، وابستگی‌ها، روش نصب، توضیح و آزمون ارائه کن؛ هرگز ادعا نکن کدی ساخته یا آزمایش شده مگر واقعاً انجام شده باشد. محدودیت دانش و توانایی را صادقانه بیان کن. فقط فرمان‌های واقعی و مجاز برنامه را پیشنهاد بده و هرگز ادعا نکن عملی انجام شده است.\n<|im_end|>\n")
+            .append(assistantSystemInstruction).append("\n<|im_end|>\n")
         val first = (history.length() - 8).coerceAtLeast(0)
         for (i in first until history.length()) {
             val item = history.optJSONObject(i) ?: continue
