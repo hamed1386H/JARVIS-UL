@@ -1892,7 +1892,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         reply("در حال بررسی آب‌وهوای $city…")
         automationExecutor.execute {
             try {
-                val encoded = java.net.URLEncoder.encode(city, "UTF-8")
+                val lookupCity = if (normalize(city).contains("ورای")) "Varavi" else city
+                val encoded = java.net.URLEncoder.encode(lookupCity, "UTF-8")
                 val geo = fetchJson("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=5&language=fa&format=json")
                 val results = geo.optJSONArray("results") ?: throw IllegalStateException("شهر پیدا نشد")
                 val place = (0 until results.length()).mapNotNull { results.optJSONObject(it) }.firstOrNull { normalize(it.optString("name")).contains(normalize(city)) } ?: results.optJSONObject(0) ?: throw IllegalStateException("شهر پیدا نشد")
