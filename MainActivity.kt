@@ -328,9 +328,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         val bottomControls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
-        bottomControls.addView(chatToggle, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
-        bottomControls.addView(actionButton("🎙", "شروع یا توقف گفتگوی زنده") { toggleLiveMode() }, LinearLayout.LayoutParams(0, dp(52), 1f))
-        bottomControls.removeView(chatToggle)
         bottomControls.addView(actionButton("🎙", "شروع یا توقف گفتگوی زنده") { toggleLiveMode() }, LinearLayout.LayoutParams(-1, dp(52)))
         setContentView(root)
     }
