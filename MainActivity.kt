@@ -2247,6 +2247,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (uri != null) importWhisperModel(uri) else reply("فایلی انتخاب نشد")
             return
         }
+        if (requestCode == 113 && resultCode == RESULT_OK) {
+            val uri = data?.data
+            if (uri != null) importMemoryTextFile(uri) else reply("فایلی انتخاب نشد")
+            return
+        }
         if (requestCode == 111 && resultCode == RESULT_OK) data?.data?.let { writeJarvisBackup(it) }
         if (requestCode == 112 && resultCode == RESULT_OK) data?.data?.let { readJarvisBackup(it) }
     }
@@ -2427,6 +2432,54 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
 
     /** Handles explicit user-directed memory commands before normal AI command routing. */
+    private fun openMemoryTextFilePicker() {
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.READ_REMEMBER)) {
+            reply("قابلیت Read & Remember خاموش است.")
+            return
+        }
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "text/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "text/markdown", "text/csv", "application/json"))
+        }
+        try { startActivityForResult(pick, 113) }
+        catch (_: Exception) { reply("انتخاب فایل متنی در این گوشی در دسترس نیست.") }
+    }
+
+    private fun importMemoryTextFile(uri: android.net.Uri) {
+        executor.execute {
+            try {
+                val name = try {
+                    contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                        if (it.moveToFirst()) it.getString(0) else "یادداشت متنی"
+                    } ?: "یادداشت متنی"
+                } catch (_: Exception) { "یادداشت متنی" }
+                val content = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                    val result = StringBuilder()
+                    val buffer = CharArray(1024)
+                    while (result.length < 4000) {
+                        val count = reader.read(buffer, 0, minOf(buffer.size, 4000 - result.length))
+                        if (count <= 0) break
+                        result.append(buffer, 0, count)
+                    }
+                    result.toString()
+                }.orEmpty().trim()
+                runOnUiThread {
+                    if (content.isBlank()) {
+                        reply("فایل خالی بود یا متن قابل‌خواندن نداشت.")
+                    } else if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.READ_REMEMBER)) {
+                        reply("Read & Remember هنگام خواندن فایل خاموش شد؛ چیزی ذخیره نشد.")
+                    } else {
+                        memoryStore.remember("فایل متنی «$name»: $content", JarvisMemoryStore.Layer.EPISODIC)
+                        reply("متن فایل «$name» خوانده و در حافظه رمزنگاری‌شده ذخیره شد.")
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { reply("خواندن فایل متنی ناموفق بود: " + (e.message ?: "خطای نامشخص")) }
+            }
+        }
+    }
+
     private fun consumeSharedContent(source: Intent?) {
         if (source == null || !featureToggleStore.isEnabled(FeatureToggleStore.Feature.READ_REMEMBER)) return
         if (source.action != Intent.ACTION_SEND && source.action != Intent.ACTION_PROCESS_TEXT) return
@@ -2659,6 +2712,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setTextColor(Color.rgb(190, 210, 255))
             setPadding(0, 0, 0, dp(12))
         })
+        val importText = Button(this).apply {
+            text = "واردکردن فایل متنی به حافظه"
+            isAllCaps = false
+            setOnClickListener { openMemoryTextFilePicker() }
+        }
+        panel.addView(importText, LinearLayout.LayoutParams(-1, dp(46)).apply { bottomMargin = dp(8) })
         if (entries.isEmpty()) {
             panel.addView(TextView(this).apply {
                 text = "هنوز موردی در حافظه ذخیره نشده است."
