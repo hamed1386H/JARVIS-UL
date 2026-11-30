@@ -97,6 +97,7 @@ class JarvisProviderRouter(context: Context) {
             Protocol.COHERE -> if (base.endsWith("/chat")) base else base + "/chat"
             Protocol.OLLAMA -> if (base.endsWith("/api/chat")) base else base + "/api/chat"
         }
+        val systemPrompt = "You are JARVIS, a Persian-first Android assistant. Reply in Persian unless requested otherwise. Never claim an action happened unless the app confirms it. For multi-step supported phone actions, return JSON only: {\"type\":\"plan\",\"steps\":[{\"command\":\"...\"}]}; max 8 steps. For normal questions, answer naturally."
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; connectTimeout = 12000; readTimeout = 35000
             doOutput = true; useCaches = false
@@ -111,16 +112,23 @@ class JarvisProviderRouter(context: Context) {
         try {
             val body = when (p.protocol) {
                 Protocol.OPENAI -> JSONObject().put("model", model(p.id))
-                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt.take(12000))))
+                    .put("messages", JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                        .put(JSONObject().put("role", "user").put("content", prompt.take(12000))))
                     .put("temperature", 0.35).put("stream", false).toString()
                 Protocol.ANTHROPIC -> JSONObject().put("model", model(p.id)).put("max_tokens", 1200)
+                    .put("system", systemPrompt)
                     .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt.take(12000)))).toString()
-                Protocol.GEMINI -> JSONObject().put("contents", JSONArray().put(JSONObject().put("parts",
+                Protocol.GEMINI -> JSONObject()
+                    .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
+                    .put("contents", JSONArray().put(JSONObject().put("parts",
                     JSONArray().put(JSONObject().put("text", prompt.take(12000)))))).toString()
-                Protocol.COHERE -> JSONObject().put("model", model(p.id))
+                Protocol.COHERE -> JSONObject().put("model", model(p.id)).put("preamble", systemPrompt)
                     .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt.take(12000)))).toString()
                 Protocol.OLLAMA -> JSONObject().put("model", model(p.id))
-                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt.take(12000))))
+                    .put("messages", JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                        .put(JSONObject().put("role", "user").put("content", prompt.take(12000))))
                     .put("stream", false).toString()
             }
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
