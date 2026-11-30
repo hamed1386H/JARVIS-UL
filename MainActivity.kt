@@ -152,6 +152,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onNewIntent(intent)
         if (intent != null) setIntent(intent)
         if (intent != null) consumeSharedContent(intent)
+        if (activityVisible && intent?.getBooleanExtra("open_feature_center", false) == true) {
+            intent.removeExtra("open_feature_center")
+            showFeatureToggleCenter()
+        }
         if (activityVisible) consumeRoutineIntent(intent)
         // If this Activity is being brought forward from the background, defer handling
         // until onResume so the UI and microphone permission state are ready.
@@ -1359,6 +1363,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onResume() {
         super.onResume()
         activityVisible = true
+        if (intent?.getBooleanExtra("open_feature_center", false) == true) {
+            intent.removeExtra("open_feature_center")
+            showFeatureToggleCenter()
+        }
         consumeRoutineIntent(intent)
         if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION)) {
             try { JarvisRoutineStore(this).rescheduleAll() } catch (e: Exception) {
