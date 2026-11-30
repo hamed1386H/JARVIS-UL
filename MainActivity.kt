@@ -718,6 +718,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addToggle("حافظه حساس رمزنگاری‌شده", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_SENSITIVE) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.MEMORY_SENSITIVE, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_SENSITIVE))
         })
+        addToggle("روتین‌های روزانه و یادآورها", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION))
+        })
+        val routineButton = Button(this).apply {
+            text = "مدیریت روتین‌های روزانه"
+            isAllCaps = false
+            setOnClickListener { showRoutineCenter() }
+        }
+        panel.addView(routineButton, LinearLayout.LayoutParams(-1, dp(46)))
 
         addToggle("پخش پاسخ صوتی JARVIS", {
             prefs.getBoolean("voice_output_enabled", true)
@@ -749,6 +758,147 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         panel.postDelayed({ rows.forEach { it() } }, 100L)
     }
 
+
+    private fun showRoutineCenter() {
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION)) {
+            reply("روتین‌های روزانه خاموش هستند؛ ابتدا کلید آن را در مرکز کنترل روشن کن.")
+            return
+        }
+        val routines = try { JarvisRoutineStore(this).all() } catch (e: Exception) {
+            reply("خواندن روتین‌ها ناموفق بود: \${e.message ?: "خطای نامشخص"}")
+            return
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        if (routines.isEmpty()) {
+            panel.addView(TextView(this).apply {
+                text = "هنوز روتین روزانه‌ای ثبت نشده است."
+                setTextColor(Color.LTGRAY)
+                textSize = 13f
+                setPadding(0, 0, 0, dp(12))
+            })
+        }
+        routines.forEach { routine ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(6), dp(8), dp(6))
+                background = glass(Color.rgb(13, 11, 31), Color.rgb(77, 65, 139), 12)
+            }
+            val time = "%02d:%02d".format(Locale.ROOT, routine.hour, routine.minute)
+            row.addView(TextView(this).apply {
+                text = "$time  •  \${routine.command}"
+                setTextColor(Color.WHITE)
+                textSize = 12f
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val remove = Button(this).apply {
+                text = "حذف"
+                isAllCaps = false
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("حذف روتین")
+                        .setMessage("یادآور $time حذف شود؟")
+                        .setNegativeButton("انصراف", null)
+                        .setPositiveButton("حذف") { _, _ ->
+                            try {
+                                JarvisRoutineStore(this@MainActivity).remove(routine.id)
+                                reply("روتین حذف شد.")
+                                showRoutineCenter()
+                            } catch (e: Exception) {
+                                reply("حذف روتین ناموفق بود: \${e.message ?: "خطا"}")
+                            }
+                        }.show()
+                }
+            }
+            row.addView(remove, LinearLayout.LayoutParams(dp(70), dp(42)))
+            panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        val scroll = ScrollView(this).apply { addView(panel) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("روتین‌های روزانه JARVIS")
+            .setView(scroll)
+            .setNeutralButton("افزودن روتین", null)
+            .setPositiveButton("بستن", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.dismiss()
+                showAddDailyRoutineDialog()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showAddDailyRoutineDialog() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+        }
+        val timePicker = android.widget.TimePicker(this).apply {
+            setIs24HourView(true)
+        }
+        val command = EditText(this).apply {
+            hint = "فرمان یادآوری‌شونده؛ مثلاً: وضعیت آب‌وهوا را بررسی کن"
+            minLines = 2
+            maxLines = 3
+            gravity = android.view.Gravity.TOP
+        }
+        content.addView(TextView(this).apply {
+            text = "هر روز در این ساعت یادآوری شود:"
+            setTextColor(Color.WHITE)
+            textSize = 13f
+        })
+        content.addView(timePicker, LinearLayout.LayoutParams(-1, dp(170)))
+        content.addView(command, LinearLayout.LayoutParams(-1, dp(90)))
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("ساخت روتین روزانه")
+            .setView(content)
+            .setNegativeButton("انصراف", null)
+            .setPositiveButton("ذخیره", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val text = command.text.toString().trim()
+                if (text.isBlank() || text.length > 160) {
+                    command.error = "فرمان باید بین ۱ تا ۱۶۰ نویسه باشد."
+                    return@setOnClickListener
+                }
+                if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION)) {
+                    reply("روتین‌ها خاموش شده‌اند.")
+                    dialog.dismiss()
+                    return@setOnClickListener
+                }
+                try {
+                    JarvisRoutineStore(this).addDaily(timePicker.hour, timePicker.minute, text)
+                    dialog.dismiss()
+                    reply("روتین روزانه ذخیره شد. در زمان تعیین‌شده اعلان می‌آید و قبل از اجرا از تو تأیید می‌گیرم.")
+                    showRoutineCenter()
+                } catch (e: Exception) {
+                    command.error = e.message ?: "ذخیره روتین ناموفق بود."
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun consumeRoutineIntent(source: Intent?) {
+        val command = source?.getStringExtra(JarvisRoutineStore.EXTRA_ROUTINE_COMMAND)?.trim().orEmpty()
+        if (command.isBlank()) return
+        source?.removeExtra(JarvisRoutineStore.EXTRA_ROUTINE_COMMAND)
+        source?.removeExtra(JarvisRoutineStore.EXTRA_ROUTINE_ID)
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION)) {
+            reply("روتین‌ها خاموش هستند؛ فرمان یادآوری‌شده اجرا نشد.")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("زمان روتین JARVIS")
+            .setMessage("این فرمان برای زمان فعلی برنامه‌ریزی شده است:\n\n$command\n\nاجرا شود؟")
+            .setNegativeButton("فعلاً نه", null)
+            .setPositiveButton("تأیید و اجرا") { _, _ -> handleCommand(command) }
+            .show()
+    }
 
     private fun showSelfRepairConsole() {
         if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.GITHUB_AGENT)) {
