@@ -3286,14 +3286,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         lastTtsAudioPeak = 0f
         if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.SPEAKING)
         val result = try {
-            tts.setAudioAttributes(android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build())
-            tts.speak(message.trim(), TextToSpeech.QUEUE_FLUSH, android.os.Bundle().apply {
-                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
-            }, "jarvis_${System.nanoTime()}")
+            // Keep initialized AudioAttributes; a minimal request is more compatible with third-party engines.
+            tts.speak(message.trim(), TextToSpeech.QUEUE_FLUSH, null, "jarvis_" + System.nanoTime())
         } catch (_: Exception) { TextToSpeech.ERROR }
         if (result == TextToSpeech.ERROR) {
             lastTtsEvent = "ارسال درخواست پخش ناموفق بود"
