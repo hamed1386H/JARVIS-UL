@@ -30,6 +30,8 @@ class DynamicIslandService : Service() {
     private var title: TextView? = null
     private var detail: TextView? = null
     private var mediaRow: LinearLayout? = null
+    private var notificationPendingIntent: PendingIntent? = null
+    private val recentNotifications = ArrayDeque<String>()
     private var params: WindowManager.LayoutParams? = null
     private val prefs by lazy { getSharedPreferences("cht_ai", Context.MODE_PRIVATE) }
 
@@ -45,8 +47,16 @@ class DynamicIslandService : Service() {
                     val app = intent.getStringExtra(EXTRA_APP).orEmpty()
                     val label = intent.getStringExtra(EXTRA_TITLE).orEmpty()
                     val body = intent.getStringExtra(EXTRA_TEXT).orEmpty()
+                    notificationPendingIntent = if (Build.VERSION.SDK_INT >= 33)
+                        intent.getParcelableExtra(EXTRA_CONTENT_INTENT, PendingIntent::class.java)
+                    else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_CONTENT_INTENT)
+                    val summary = listOf(app, label, body).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (summary.isNotBlank()) {
+                        recentNotifications.addFirst(summary)
+                        while (recentNotifications.size > 4) recentNotifications.removeLast()
+                    }
                     title?.text = if (app.isBlank()) "اعلان جدید" else app
-                    detail?.text = listOf(label, body).filter { it.isNotBlank() }.joinToString(" · ")
+                    detail?.text = recentNotifications.joinToString("\n")
                     detail?.visibility = if (detail?.text.isNullOrBlank()) android.view.View.GONE else android.view.View.VISIBLE
                     applyStyle(prefs.getInt(KEY_COLOR, Color.rgb(115, 91, 225)))
                 }
@@ -117,6 +127,10 @@ class DynamicIslandService : Service() {
             addView(mediaRow, LinearLayout.LayoutParams(-1, -2))
             elevation = 18f
             setOnClickListener {
+                try {
+                    notificationPendingIntent?.send()
+                    if (notificationPendingIntent != null) return@setOnClickListener
+                } catch (_: Exception) { }
                 val launch = Intent(this@DynamicIslandService, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 startActivity(launch)
@@ -214,6 +228,7 @@ class DynamicIslandService : Service() {
         const val EXTRA_APP = "app"
         const val EXTRA_TITLE = "title"
         const val EXTRA_TEXT = "text"
+        const val EXTRA_CONTENT_INTENT = "content_intent"
         const val KEY_COLOR = "island_color"
         const val KEY_SCALE = "island_scale"
         const val KEY_OPACITY = "island_opacity"
