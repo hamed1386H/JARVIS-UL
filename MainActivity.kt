@@ -1062,7 +1062,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 )
                 runOnUiThread {
                     if (!isFinishing) addSelfRepairChatStage(
-                        "اصلاحیه فقط روی شاخه تعمیر ثبت شد.\\nشاخه: $repairBranch\\nدرخواست بررسی: $prUrl\\nهیچ APK ساخته یا منتشر نشد؛ ساخت تا تکمیل همه قابلیت‌ها و تأیید جداگانه کاربر قفل است."
+                        "اصلاحیه فقط روی شاخه تعمیر ثبت شد.\nشاخه: $repairBranch\nدرخواست بررسی: $prUrl\nهیچ APK ساخته یا منتشر نشد؛ ساخت تا تکمیل همه قابلیت‌ها و تأیید جداگانه کاربر قفل است."
                     )
                 }
             } catch (e: Exception) {
