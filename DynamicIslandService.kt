@@ -37,6 +37,7 @@ class DynamicIslandService : Service() {
     private var dragStartY = 0f
     private var initialX = 0
     private var initialY = 0
+    private var dragMoved = false
 
     override fun onCreate() {
         super.onCreate()
@@ -129,12 +130,6 @@ class DynamicIslandService : Service() {
                 expanded = !expanded
                 renderOverlay()
             }
-            setOnLongClickListener {
-                val stop = Intent(this@DynamicIslandService, DynamicIslandService::class.java)
-                    .setAction(ACTION_STOP)
-                startService(stop)
-                true
-            }
             setOnTouchListener { _, event ->
                 if (!prefs.getBoolean(KEY_DRAG, true)) return@setOnTouchListener false
                 val params = layoutParams ?: return@setOnTouchListener false
@@ -144,26 +139,34 @@ class DynamicIslandService : Service() {
                         dragStartY = event.rawY
                         initialX = params.x
                         initialY = params.y
-                        false
+                        dragMoved = false
+                        true
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dx = (event.rawX - dragStartX).toInt()
                         val dy = (event.rawY - dragStartY).toInt()
                         if (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5)) {
+                            dragMoved = true
                             params.x = initialX + dx
                             params.y = (initialY + dy).coerceAtLeast(dp(4))
                             try { windowManager?.updateViewLayout(this, params) } catch (_: Exception) { }
-                            true
-                        } else false
+                        }
+                        true
                     }
-                    else -> false
+                    MotionEvent.ACTION_UP -> {
+                        if (!dragMoved) performClick()
+                        true
+                    }
+                    MotionEvent.ACTION_CANCEL -> true
+                    else -> true
                 }
             }
         }
+        @Suppress("DEPRECATION")
         val type = if (Build.VERSION.SDK_INT >= 26)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else
-            @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+            WindowManager.LayoutParams.TYPE_PHONE
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
