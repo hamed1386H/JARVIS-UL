@@ -436,7 +436,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "هوش اجرایی و ارتباطات" to arrayOf("تنظیم شهر پیش‌بینی هوا", "محدودیت مکالمه خودکار در اندروید")
         )
         val actions = arrayOf(
-            arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),
+            arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { showOnlineAiSettings() }, { if (prefs.getBoolean("github_integration_enabled", true)) JarvisGitHubSettings(this).show() else reply("اتصال GitHub خاموش است؛ آن را از کلیدهای تنظیمات روشن کن.") }),
             arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { clearConversation() }, { showAboutJarvis() }),
@@ -509,6 +509,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addFeatureToggle("پاسخ خودکار پیامک دریافتی", { prefs.getBoolean("auto_reply_enabled", false) }, { toggleAutoReply() })
         addFeatureToggle("تماس مستقیم با مخاطب", { prefs.getBoolean("call_direct_enabled", false) }, { toggleDirectCall() })
         addFeatureToggle("فرمان‌های شرطی هواشناسی", { prefs.getBoolean("conditional_commands_enabled", false) }, { toggleConditionalCommands() })
+        addFeatureToggle("هوش آنلاین", { prefs.getBoolean("online_ai_enabled", true) }, { toggleOnlineAi() })
+        addFeatureToggle("جست‌وجوی هواشناسی", { prefs.getBoolean("weather_lookup_enabled", true) }, { toggleWeatherLookup() })
+        addFeatureToggle("جست‌وجوی وب", { prefs.getBoolean("web_search_enabled", true) }, { toggleWebSearch() })
+        addFeatureToggle("پخش و کنترل موسیقی", { prefs.getBoolean("music_playback_enabled", true) }, { toggleMusicPlayback() })
+        addFeatureToggle("اتصال GitHub", { prefs.getBoolean("github_integration_enabled", true) }, { toggleGitHubIntegration() })
         panel.addView(toggleCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         lateinit var dialog: AlertDialog
         for (g in groups.indices) {
@@ -1836,6 +1841,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (isMusicControlRequest(q)) {
+            if (!prefs.getBoolean("music_playback_enabled", true)) {
+                reply("پخش و کنترل موسیقی خاموش است؛ آن را از تنظیمات روشن کن.")
+                return
+            }
             when {
                 q.contains("بعدی") || q.contains("next") -> sendMusicControl(MusicPlaybackService.ACTION_NEXT)
                 q.contains("قبلی") -> sendMusicControl(MusicPlaybackService.ACTION_PREVIOUS)
@@ -1846,6 +1855,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (isMusicPlayRequest(q)) {
+            if (!prefs.getBoolean("music_playback_enabled", true)) {
+                reply("پخش موسیقی خاموش است؛ آن را از تنظیمات روشن کن.")
+                return
+            }
             playRandomLocalMusic()
             return
         }
@@ -1881,6 +1894,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handleDirectWeatherQuery(raw: String): Boolean {
         val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
         if (!listOf("هواشناسی", "آب و هوا", "اب و هوا", "وضعیت هوا").any { q.contains(it) }) return false
+        if (!prefs.getBoolean("weather_lookup_enabled", true)) {
+            reply("جست‌وجوی هواشناسی خاموش است؛ آن را از تنظیمات روشن کن.")
+            return true
+        }
         val city = Regex("""(?:برای|در)\s+(.+?)(?:\s+(?:رو|را))?(?:\s+(?:چک|بررسی|ببین))?$""").find(q)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: prefs.getString("weather_city", "").orEmpty().trim()
         if (city.isBlank()) { reply("نام شهر را بگو؛ مثلاً: هواشناسی ورای را چک کن."); return true }
         reply("در حال بررسی آب‌وهوای $city…")
@@ -1914,6 +1931,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
         val intent = q.contains("گوگل") || q.contains("سرچ کن") || q.contains("جستجو کن") || q.contains("جست‌وجو کن") || q.startsWith("بگرد دنبال")
         if (!intent) return false
+        if (!prefs.getBoolean("web_search_enabled", true)) {
+            reply("جست‌وجوی وب خاموش است؛ آن را از تنظیمات روشن کن.")
+            return true
+        }
         val query = q.replace(Regex("""^(?:لطفا|لطفاً)?\s*(?:برو\s+)?(?:(?:تو|در|به)\s+)?گوگل\s*"""), "")
             .replace(Regex("""^(?:لطفا|لطفاً)?\s*(?:جستجو|جست‌وجو|سرچ)\s*(?:کن|بکن)?\s*"""), "")
             .replace(Regex("""\s+(?:جستجو|جست‌وجو|سرچ)\s*(?:کن|بکن)?$"""), "")
@@ -2007,6 +2028,37 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             prefs.edit().putBoolean("call_direct_enabled", true).apply()
             reply("تماس مستقیم روشن شد.")
         } else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CALL_PHONE), requestCallPermission)
+    }
+
+    private fun toggleOnlineAi() {
+        val enabled = !prefs.getBoolean("online_ai_enabled", true)
+        prefs.edit().putBoolean("online_ai_enabled", enabled).apply()
+        reply(if (enabled) "هوش آنلاین فعال شد." else "هوش آنلاین خاموش شد؛ در صورت آماده‌بودن مدل محلی از آن استفاده می‌کنم.")
+    }
+
+    private fun toggleWeatherLookup() {
+        val enabled = !prefs.getBoolean("weather_lookup_enabled", true)
+        prefs.edit().putBoolean("weather_lookup_enabled", enabled).apply()
+        reply(if (enabled) "جست‌وجوی هواشناسی فعال شد." else "جست‌وجوی هواشناسی خاموش شد.")
+    }
+
+    private fun toggleWebSearch() {
+        val enabled = !prefs.getBoolean("web_search_enabled", true)
+        prefs.edit().putBoolean("web_search_enabled", enabled).apply()
+        reply(if (enabled) "جست‌وجوی وب فعال شد." else "جست‌وجوی وب خاموش شد.")
+    }
+
+    private fun toggleMusicPlayback() {
+        val enabled = !prefs.getBoolean("music_playback_enabled", true)
+        prefs.edit().putBoolean("music_playback_enabled", enabled).apply()
+        if (!enabled) sendMusicControl(MusicPlaybackService.ACTION_STOP)
+        reply(if (enabled) "پخش موسیقی فعال شد." else "پخش موسیقی خاموش شد و در صورت اجرا متوقف شد.")
+    }
+
+    private fun toggleGitHubIntegration() {
+        val enabled = !prefs.getBoolean("github_integration_enabled", true)
+        prefs.edit().putBoolean("github_integration_enabled", enabled).apply()
+        reply(if (enabled) "اتصال GitHub فعال شد." else "اتصال GitHub خاموش شد؛ توکن ذخیره‌شده حذف نمی‌شود.")
     }
 
     private fun toggleConditionalCommands() {
@@ -2729,7 +2781,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun askLocal(prompt: String) {
-        val onlineConfigured = agentCore.isOnlineConfigured()
+        val onlineConfigured = prefs.getBoolean("online_ai_enabled", true) && agentCore.isOnlineConfigured()
         val localEnabled = prefs.getBoolean("local_ai_enabled", true)
         if (!onlineConfigured && (!localEnabled || !localAi.isLoaded())) {
             reply("برای گفت‌وگو باید اتصال هوش آنلاین را در تنظیمات وارد کنی یا مدل محلی را دانلود و فعال کنی.")
