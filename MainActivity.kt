@@ -96,6 +96,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val featureToggleStore by lazy { FeatureToggleStore(this) }
     private val providerRouter by lazy { JarvisProviderRouter(this) }
     private val taskPlanner by lazy { JarvisTaskPlanner(this) }
+    private val liteRtLm by lazy { JarvisLiteRtLmEngine(this) }
+    private val liteRtModelFile by lazy {
+        java.io.File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir, LITERT_MODEL_FILENAME)
+    }
     private val agentCore by lazy { JarvisAgentCore(this) }
     private val selfRepair by lazy { SelfRepairEngine(this) }
     private val updateManager by lazy { JarvisUpdateManager(this) }
@@ -156,7 +160,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == DownloadManager.ACTION_DOWNLOAD_COMPLETE) {
                 val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
-                if (id == prefs.getLong(KEY_WHISPER_DOWNLOAD_ID, -2L)) handleWhisperDownloadComplete(id) else handleModelDownloadComplete(id)
+                when (id) {
+                    prefs.getLong(KEY_WHISPER_DOWNLOAD_ID, -2L) -> handleWhisperDownloadComplete(id)
+                    prefs.getLong(KEY_LITERT_DOWNLOAD_ID, -3L) -> handleLiteRtDownloadComplete(id)
+                    else -> handleModelDownloadComplete(id)
+                }
             }
         }
     }
@@ -485,7 +493,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "نمایشگر شناور" to arrayOf("تنظیمات کامل Dynamic Island"),
             "خودساز و خودارتقایی" to arrayOf("ورود به مرکز برنامه‌نویسی و خودترمیم JARVIS"),
             "حافظه JARVIS" to arrayOf("مدیریت حافظه چهارلایه و اطلاعات ذخیره‌شده"),
-            "بینایی و درک صفحه" to arrayOf("فعال‌سازی دسترسی خواندن صفحه", "خواندن محتوای صفحه فعلی")
+            "بینایی و درک صفحه" to arrayOf("فعال‌سازی دسترسی خواندن صفحه", "خواندن محتوای صفحه فعلی"),
+            "هوش محلی LiteRT-LM" to arrayOf("دانلود مدل آفلاین Qwen3-0.6B (حدود ۵۸۶ مگابایت)", "بارگذاری یا تخلیه مدل LiteRT-LM")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { showProviderRouterSettings() }),
@@ -497,7 +506,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             arrayOf<() -> Unit>({ startActivity(Intent(this, DynamicIslandSettingsActivity::class.java)) }),
             arrayOf<() -> Unit>({ showSelfRepairConsole() }),
             arrayOf<() -> Unit>({ showMemoryCenter() }),
-            arrayOf<() -> Unit>({ openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }, { readCurrentScreen() })
+            arrayOf<() -> Unit>({ openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS) }, { readCurrentScreen() }),
+            arrayOf<() -> Unit>({ promptLiteRtModelDownload() }, { toggleLiteRtLm() })
         )
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -636,6 +646,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 featureToggleStore.setEnabled(FeatureToggleStore.Feature.SCREEN_VISION,
                     !featureToggleStore.isEnabled(FeatureToggleStore.Feature.SCREEN_VISION))
             }
+        })
+        addToggle("مدل آفلاین LiteRT-LM", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) && liteRtLm.isLoaded() }, {
+            toggleLiteRtLm()
         })
         addToggle("نمایش وضعیت دانلود در جزیره", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS))
@@ -3629,7 +3642,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
         // Queue native cleanup behind any active inference to avoid freeing the model mid-generation.
         try {
-            executor.execute { try { localAi.unload() } catch (_: Exception) { } }
+            executor.execute {
+                try { localAi.unload() } catch (_: Exception) { }
+                try { liteRtLm.unload() } catch (_: Exception) { }
+            }
             executor.shutdown()
             voiceExecutor.shutdownNow()
         } catch (_: Exception) {
@@ -3645,6 +3661,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private const val MODEL_FILENAME = "Qwen_Qwen3-1.7B-Q4_K_M.gguf"
         private const val MODEL_URL = "https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_K_M.gguf"
         private const val KEY_MODEL_DOWNLOAD_ID = "jarvis_model_download_id_17b"
+        private const val LITERT_MODEL_FILENAME = "Qwen3-0.6B.litertlm"
+        private const val LITERT_MODEL_URL = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm?download=true"
+        private const val KEY_LITERT_DOWNLOAD_ID = "jarvis_litert_download_id"
     }
 
 }
