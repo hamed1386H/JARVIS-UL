@@ -23,7 +23,7 @@ class FeatureToggleStore(context: Context) {
         LIVE_MODE("feature_live_mode", "حالت مکالمه زنده", true),
         VOICE_INPUT("feature_voice_input", "ورودی صوتی", true, true),
         VOICE_OUTPUT("feature_voice_output", "خروجی صوتی", true, true),
-        MUSIC_CONTROL("feature_music_control", "کنترل موسیقی", true),
+        MUSIC_CONTROL("feature_music_control", "کنترل موسیقی", true, true),
         DOWNLOAD_STATUS("feature_download_status", "وضعیت دانلود", true),
         DYNAMIC_ISLAND("feature_dynamic_island", "Dynamic Island", false),
         DYNAMIC_OVERLAY("feature_dynamic_overlay", "نمایش جزیره روی برنامه‌ها", false),
