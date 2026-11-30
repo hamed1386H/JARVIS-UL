@@ -2,7 +2,7 @@ name: JARVIS compile-only verification
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [ main, jarvis/persian-context-agent-1.8.4 ]
     paths:
       - 'JARVIS_v1.3_LocalAI_GitHub.zip'
       - 'AndroidManifest.xml'
