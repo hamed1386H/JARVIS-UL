@@ -245,22 +245,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(4))
             addView(dynamicIsland, LinearLayout.LayoutParams(-2, -2))
         })
-        val orbStage = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        val orbStage = FrameLayout(this).apply { clipChildren = false; clipToPadding = false; visibility = View.GONE }
         orbView = JarvisOrbView(this)
         orbView.setOnClickListener { toggleLiveMode() }
         orbStage.addView(orbView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(orbStage, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(orbStage, LinearLayout.LayoutParams(-1, 0, 0f))
         status = TextView(this).apply {
             text = "برای صحبت، روی گوی نورانی بزن"; textSize = 13f; gravity = Gravity.CENTER
             setTextColor(Color.rgb(177, 183, 215)); setPadding(dp(8), dp(2), dp(8), dp(12))
         }
+        status.visibility = View.GONE
         root.addView(status)
         lateinit var composer: LinearLayout
         lateinit var chatToggle: Button
         val chatShell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 22)
-            setPadding(dp(13), dp(10), dp(13), dp(10)); visibility = View.GONE
+            setPadding(dp(13), dp(10), dp(13), dp(10)); visibility = View.VISIBLE
         }
         val chatHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         chatHeader.addView(TextView(this).apply {
@@ -279,12 +280,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = true
             addView(log); setBackgroundColor(Color.TRANSPARENT)
         }
-        chatShell.addView(chatScroll, LinearLayout.LayoutParams(-1, dp(142)))
-        root.addView(chatShell, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+        chatShell.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(chatShell, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(7) })
         composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             background = glass(Color.rgb(10, 8, 24), Color.rgb(108, 66, 185), 24)
-            setPadding(dp(8), dp(5), dp(7), dp(5)); visibility = View.GONE
+            setPadding(dp(8), dp(5), dp(7), dp(5)); visibility = View.VISIBLE
         }
         input = EditText(this).apply {
             hint = "پیامت را برای JARVIS بنویس…"; setHintTextColor(Color.rgb(130, 128, 160))
@@ -329,7 +330,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val bottomControls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         bottomControls.addView(chatToggle, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
         bottomControls.addView(actionButton("🎙", "شروع یا توقف گفتگوی زنده") { toggleLiveMode() }, LinearLayout.LayoutParams(0, dp(52), 1f))
-        root.addView(bottomControls)
+        bottomControls.removeView(chatToggle)
+        bottomControls.addView(actionButton("🎙", "شروع یا توقف گفتگوی زنده") { toggleLiveMode() }, LinearLayout.LayoutParams(-1, dp(52)))
         setContentView(root)
     }
 
