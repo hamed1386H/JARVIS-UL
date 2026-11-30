@@ -80,7 +80,7 @@ class JarvisProviderRouter(context: Context) {
         }
         if (candidates.isEmpty()) throw IllegalStateException("هیچ سرویس ابری فعال و پیکربندی‌شده‌ای وجود ندارد.")
         val failures = mutableListOf<String>()
-        for (p in candidates.take(if (allowFallback) 5 else 1)) {
+        for (p in candidates.take(if (allowFallback) providers.size else 1)) {
             try { return request(p, userText) }
             catch (e: Exception) { failures.add(p.title + ": " + (e.message ?: "خطای نامشخص").take(150)) }
         }
@@ -99,7 +99,7 @@ class JarvisProviderRouter(context: Context) {
         }
         val systemPrompt = "You are JARVIS, a Persian-first Android assistant. Reply in Persian unless requested otherwise. Never claim an action happened unless the app confirms it. For multi-step supported phone actions, return JSON only: {\"type\":\"plan\",\"steps\":[{\"command\":\"...\"}]}; max 8 steps. For normal questions, answer naturally."
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"; connectTimeout = 12000; readTimeout = 35000
+            requestMethod = "POST"; connectTimeout = 8000; readTimeout = 20000
             doOutput = true; useCaches = false
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
@@ -123,8 +123,10 @@ class JarvisProviderRouter(context: Context) {
                     .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt))))
                     .put("contents", JSONArray().put(JSONObject().put("parts",
                     JSONArray().put(JSONObject().put("text", prompt.take(12000)))))).toString()
-                Protocol.COHERE -> JSONObject().put("model", model(p.id)).put("preamble", systemPrompt)
-                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt.take(12000)))).toString()
+                Protocol.COHERE -> JSONObject().put("model", model(p.id))
+                    .put("messages", JSONArray()
+                        .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                        .put(JSONObject().put("role", "user").put("content", prompt.take(12000)))).toString()
                 Protocol.OLLAMA -> JSONObject().put("model", model(p.id))
                     .put("messages", JSONArray()
                         .put(JSONObject().put("role", "system").put("content", systemPrompt))
