@@ -3523,6 +3523,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .setAction(DynamicIslandService.ACTION_UPDATE)
                 .putExtra(DynamicIslandService.EXTRA_MESSAGE, message)
                 .putExtra(DynamicIslandService.EXTRA_DOWNLOAD_ACTIVE, active)
+                .putExtra(DynamicIslandService.EXTRA_DOWNLOAD_ID, when {
+                    message.contains("گفتار") -> prefs.getLong(KEY_WHISPER_DOWNLOAD_ID, -1L)
+                    message.contains("آفلاین") -> prefs.getLong(KEY_LITERT_DOWNLOAD_ID, -1L)
+                    else -> prefs.getLong(KEY_MODEL_DOWNLOAD_ID, -1L)
+                })
             ContextCompat.startForegroundService(this, update)
         } catch (_: Exception) { }
     }
