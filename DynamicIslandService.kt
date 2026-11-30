@@ -130,7 +130,7 @@ class DynamicIslandService : Service() {
                 expanded = !expanded
                 renderOverlay()
             }
-            setOnTouchListener { _, event ->
+            setOnTouchListener { touchedView, event ->
                 if (!prefs.getBoolean(KEY_DRAG, true)) return@setOnTouchListener false
                 val params = layoutParams ?: return@setOnTouchListener false
                 when (event.action) {
@@ -149,12 +149,12 @@ class DynamicIslandService : Service() {
                             dragMoved = true
                             params.x = initialX + dx
                             params.y = (initialY + dy).coerceAtLeast(dp(4))
-                            try { windowManager?.updateViewLayout(this, params) } catch (_: Exception) { }
+                            try { windowManager?.updateViewLayout(touchedView, params) } catch (_: Exception) { }
                         }
                         true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!dragMoved) performClick()
+                        if (!dragMoved) touchedView.performClick()
                         true
                     }
                     MotionEvent.ACTION_CANCEL -> true
