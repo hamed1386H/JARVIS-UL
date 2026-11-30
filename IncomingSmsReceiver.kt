@@ -21,6 +21,7 @@ class IncomingSmsReceiver : BroadcastReceiver() {
         val prefs = app.getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("auto_sms_enabled", false) ||
             !prefs.getBoolean("auto_reply_enabled", false) ||
+            !prefs.getBoolean("online_ai_enabled", true) ||
             app.checkSelfPermission(android.Manifest.permission.RECEIVE_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
             app.checkSelfPermission(android.Manifest.permission.SEND_SMS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
 
@@ -63,7 +64,8 @@ class IncomingSmsReceiver : BroadcastReceiver() {
                     .trim().take(250)
                 if (answer.isNotBlank() &&
                     prefs.getBoolean("auto_sms_enabled", false) &&
-                    prefs.getBoolean("auto_reply_enabled", false)) {
+                    prefs.getBoolean("auto_reply_enabled", false) &&
+                    prefs.getBoolean("online_ai_enabled", true)) {
                     SmsManager.getDefault().sendTextMessage(sender, null, answer, null, null)
                 }
             } catch (_: Exception) {
