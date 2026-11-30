@@ -626,6 +626,40 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addToggle("کلمه بیدارباش / گوش‌به‌زنگ", {
             prefs.getBoolean("wake_mode_enabled", false) || isWakeServiceRunning()
         }, { toggleWakeMode() })
+        val wakePhraseButton = Button(this).apply {
+            text = "تنظیم عبارت اختصاصی بیدارباش"
+            isAllCaps = false
+            setOnClickListener {
+                val field = EditText(this@MainActivity).apply {
+                    hint = "مثلاً: دستیار بیدار شو"
+                    setText(prefs.getString("wake_phrase_custom", "").orEmpty())
+                    setSingleLine(true)
+                }
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("عبارت اختصاصی بیدارباش")
+                    .setMessage("عبارت کوتاه انتخاب کن. عبارت‌های پیش‌فرض «جارویس» و «بیدار شو» هم فعال می‌مانند.")
+                    .setView(field)
+                    .setNegativeButton("انصراف", null)
+                    .setNeutralButton("پاک‌کردن") { _, _ ->
+                        prefs.edit().remove("wake_phrase_custom").apply()
+                        reply("عبارت اختصاصی پاک شد.")
+                    }
+                    .setPositiveButton("ذخیره") { _, _ ->
+                        val phrase = field.text.toString().trim()
+                        if (phrase.length !in 3..32) {
+                            reply("عبارت باید بین ۳ تا ۳۲ نویسه باشد.")
+                        } else {
+                            prefs.edit().putString("wake_phrase_custom", phrase).apply()
+                            reply("عبارت بیدارباش اختصاصی ذخیره شد. از این پس «$phrase» هم قابل استفاده است.")
+                            if (isWakeServiceRunning()) {
+                                stopService(Intent(this@MainActivity, WakeWordService::class.java))
+                                startWakeServiceNow()
+                            }
+                        }
+                    }.show()
+            }
+        }
+        panel.addView(wakePhraseButton, LinearLayout.LayoutParams(-1, dp(46)))
         addToggle("مکالمه زنده", { liveModeActive }, { toggleLiveMode() })
         addToggle("هوش آنلاین", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.ONLINE_AI, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI))
