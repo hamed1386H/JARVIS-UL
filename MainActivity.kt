@@ -650,6 +650,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addToggle("مدل آفلاین LiteRT-LM", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) && liteRtLm.isLoaded() }, {
             toggleLiteRtLm()
         })
+        addToggle("سرور محلی Ollama", { providerRouter.isEnabled("ollama") }, {
+            val next = !providerRouter.isEnabled("ollama")
+            try {
+                providerRouter.configure("ollama", next, providerRouter.endpoint("ollama"), providerRouter.model("ollama"), "")
+                reply(if (next) "اتصال Ollama فعال شد؛ سرور باید روی localhost:11434 در حال اجرا باشد." else "اتصال Ollama غیرفعال شد.")
+            } catch (e: Exception) { reply("تغییر وضعیت Ollama ناموفق بود: " + (e.message ?: "خطا")) }
+        })
         addToggle("نمایش وضعیت دانلود در جزیره", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS))
         })
