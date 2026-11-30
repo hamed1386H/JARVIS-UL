@@ -47,7 +47,7 @@ class DynamicIslandService : Service() {
         showIsland()
         val filter = IntentFilter(ACTION_MODE)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(modeReceiver, filter, RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(modeReceiver, filter)
+        else registerReceiver(modeReceiver, filter)
     }
 
     private fun showIsland() {
