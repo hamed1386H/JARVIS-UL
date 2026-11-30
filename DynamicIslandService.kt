@@ -136,6 +136,13 @@ class DynamicIslandService : Service() {
         val openPending = PendingIntent.getActivity(
             this, 7811, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val controlsIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_feature_center", true)
+        }
+        val controlsPending = PendingIntent.getActivity(
+            this, 7813, controlsIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val stopIntent = Intent(this, DynamicIslandService::class.java).setAction(ACTION_STOP)
         val stopPending = PendingIntent.getService(
             this, 7812, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -147,7 +154,8 @@ class DynamicIslandService : Service() {
             .setContentIntent(openPending)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .addAction(android.R.drawable.ic_media_pause, "خاموش کردن", stopPending)
+            .addAction(android.R.drawable.ic_menu_manage, "کنترل همه قابلیت‌ها", controlsPending)
+            .addAction(android.R.drawable.ic_media_pause, "خاموش کردن جزیره", stopPending)
             .build()
 
         if (Build.VERSION.SDK_INT >= 34) {
