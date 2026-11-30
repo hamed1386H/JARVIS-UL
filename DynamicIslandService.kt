@@ -16,11 +16,9 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.max
 
 class DynamicIslandService : Service() {
     private var windowManager: WindowManager? = null
@@ -98,23 +96,6 @@ class DynamicIslandService : Service() {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 startActivity(launch)
             }
-            setOnTouchListener { _, event ->
-                val lp = params ?: return@setOnTouchListener false
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> { downX = event.rawX; downY = event.rawY; startX = lp.x; startY = lp.y; true }
-                    MotionEvent.ACTION_MOVE -> {
-                        lp.x = startX + (event.rawX - downX).toInt()
-                        lp.y = max(0, startY + (event.rawY - downY).toInt())
-                        try { windowManager?.updateViewLayout(island, lp) } catch (_: Exception) { }
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        prefs.edit().putInt(KEY_X, lp.x).putInt(KEY_Y, lp.y).apply()
-                        false
-                    }
-                    else -> false
-                }
-            }
         }
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else WindowManager.LayoutParams.TYPE_PHONE
@@ -176,6 +157,5 @@ class DynamicIslandService : Service() {
         const val KEY_OPACITY = "island_opacity"
         const val KEY_X = "island_x"
         const val KEY_Y = "island_y"
-        private var downX = 0f; private var downY = 0f; private var startX = 0; private var startY = 0
     }
 }
