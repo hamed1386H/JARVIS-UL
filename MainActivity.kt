@@ -80,6 +80,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Volatile private var lastTtsAudioPeak: Float = 0f
     private var wakeMode = false
     private val executor = Executors.newSingleThreadExecutor()
+    private val automationExecutor = Executors.newSingleThreadExecutor()
     // Keep continuous microphone capture/transcription off the AI/model worker queue.
     private val voiceExecutor = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("cht_ai", Context.MODE_PRIVATE) }
@@ -2067,7 +2068,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val recipient = match.groupValues[1].trim()
         val body = match.groupValues[2].trim()
         status.text = "در حال بررسی پیش‌بینی فردا برای $city…"
-        executor.execute {
+        automationExecutor.execute {
             try {
                 val encoded = java.net.URLEncoder.encode(city, "UTF-8")
                 val geoUrl = java.net.URL("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=fa&format=json")
