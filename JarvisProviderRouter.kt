@@ -25,7 +25,7 @@ class JarvisProviderRouter(context: Context) {
         Provider("cohere", "Cohere", "https://api.cohere.com/v2", "command-r7b-12-2024", Protocol.COHERE, true),
         Provider("github_copilot", "GitHub Copilot", "https://api.githubcopilot.com", "gpt-4o", Protocol.OPENAI, true),
         Provider("opencode_go", "OpenCode Go", "", "", Protocol.OPENAI, true),
-        Provider("ollama", "Ollama محلی", "http://localhost:11434", "qwen2.5:1.5b", Protocol.OLLAMA, false),
+        Provider("ollama", "Ollama محلی", "http://localhost:11434", "llava:7b", Protocol.OLLAMA, false),
         Provider("custom", "سرویس سفارشی", "", "", Protocol.OPENAI, true)
     )
 
@@ -92,8 +92,9 @@ class JarvisProviderRouter(context: Context) {
     fun analyzeImage(prompt: String, imageBase64: String, allowFallback: Boolean = true): String {
         require(prompt.isNotBlank() && imageBase64.isNotBlank()) { "متن یا تصویر برای تحلیل موجود نیست." }
         require(imageBase64.length <= 2_100_000) { "تصویر برای ارسال بیش از حد بزرگ است." }
+        val visionIds = setOf("openai", "claude", "gemini", "mistral", "openrouter", "together", "ollama", "custom")
         val candidates = priority().map { provider(it) }.filter { p ->
-            p.protocol != Protocol.COHERE && isEnabled(p.id) && endpoint(p.id).isNotBlank() &&
+            p.id in visionIds && isEnabled(p.id) && endpoint(p.id).isNotBlank() &&
                 model(p.id).isNotBlank() && (!p.needsKey || apiKey(p.id).isNotBlank())
         }
         if (candidates.isEmpty()) throw IllegalStateException("هیچ سرویس بینایی فعال نیست؛ Gemini، Claude، OpenAI یا یک مدل Ollama بینایی‌دار را پیکربندی کن.")
