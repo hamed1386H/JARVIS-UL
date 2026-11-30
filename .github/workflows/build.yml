@@ -93,7 +93,7 @@ jobs:
           ]
           for line in permission_lines:
               if line.split('"')[1] not in s:
-                  s = s.replace('</manifest>', line + '\\n</manifest>')
+                  s = s.replace('</manifest>', line + '\n</manifest>')
           if 'android:name=".DynamicIslandService"' not in s:
               block = '''        <service android:name=".DynamicIslandService" android:exported="false" android:foregroundServiceType="specialUse">
                       <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Persistent user-controlled JARVIS floating assistant controls" />
