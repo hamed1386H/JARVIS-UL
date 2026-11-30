@@ -19,6 +19,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -68,6 +69,83 @@ class DynamicIslandSettingsActivity : Activity() {
         addSection(root, "ظاهر")
         addToggle(root, "حالت بزرگ", DynamicIslandService.KEY_LARGE, false)
         addToggle(root, "شفافیت بیشتر / حالت کم‌نور", DynamicIslandService.KEY_DIM, false)
+        addSection(root, "رنگ، شفافیت و حرکت")
+        addToggle(root, "انیمیشن تنفسی جزیره", DynamicIslandService.KEY_ANIMATION, true) { refreshIsland() }
+        root.addView(TextView(this).apply {
+            text = "شفافیت"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(10), 0, dp(2))
+        })
+        val opacity = SeekBar(this).apply {
+            max = 55
+            progress = ((prefs.getFloat(DynamicIslandService.KEY_OPACITY, 1f) - 0.45f) * 100f).toInt().coerceIn(0, 55)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) prefs.edit().putFloat(DynamicIslandService.KEY_OPACITY, 0.45f + progress / 100f).apply()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshIsland() }
+            })
+        }
+        root.addView(opacity, LinearLayout.LayoutParams(-1, dp(42)))
+        root.addView(TextView(this).apply {
+            text = "سرعت انیمیشن"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+        })
+        val speed = SeekBar(this).apply {
+            max = 35
+            progress = ((prefs.getLong(DynamicIslandService.KEY_ANIMATION_SPEED, 1400L) - 500L) / 100L).toInt().coerceIn(0, 35)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) prefs.edit().putLong(DynamicIslandService.KEY_ANIMATION_SPEED, 500L + progress * 100L).apply()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) { refreshIsland() }
+            })
+        }
+        root.addView(speed, LinearLayout.LayoutParams(-1, dp(42)))
+        root.addView(TextView(this).apply {
+            text = "رنگ حاشیه"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        val accentRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(Color.rgb(0, 220, 150), Color.rgb(70, 145, 255), Color.rgb(180, 95, 255), Color.rgb(255, 170, 55)).forEach { color ->
+            val choice = Button(this).apply {
+                text = "●"
+                setTextColor(color)
+                isAllCaps = false
+                setOnClickListener {
+                    prefs.edit().putInt(DynamicIslandService.KEY_ACCENT_COLOR, color).apply()
+                    refreshIsland()
+                }
+            }
+            accentRow.addView(choice, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(5) })
+        }
+        root.addView(accentRow)
+        root.addView(TextView(this).apply {
+            text = "رنگ پس‌زمینه"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        val backgroundRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(Color.rgb(8, 10, 20), Color.rgb(20, 8, 38), Color.rgb(5, 25, 38), Color.rgb(35, 18, 12)).forEach { color ->
+            val choice = Button(this).apply {
+                text = "●"
+                setTextColor(color)
+                isAllCaps = false
+                setOnClickListener {
+                    prefs.edit().putInt(DynamicIslandService.KEY_BG_COLOR, color).apply()
+                    refreshIsland()
+                }
+            }
+            backgroundRow.addView(choice, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(5) })
+        }
+        root.addView(backgroundRow)
 
         val permission = Button(this).apply {
             text = "مجوز نمایش روی برنامه‌های دیگر"
@@ -182,6 +260,16 @@ class DynamicIslandSettingsActivity : Activity() {
                 if (enabled) Color.rgb(22, 132, 75) else Color.rgb(166, 42, 48)
             )
         }
+    }
+
+    private fun refreshIsland() {
+        if (!prefs.getBoolean(DynamicIslandService.KEY_ENABLED, false) || !Settings.canDrawOverlays(this)) return
+        try {
+            val update = Intent(this, DynamicIslandService::class.java)
+                .setAction(DynamicIslandService.ACTION_UPDATE)
+                .putExtra(DynamicIslandService.EXTRA_MESSAGE, "ظاهر جزیره به‌روزرسانی شد")
+            ContextCompat.startForegroundService(this, update)
+        } catch (_: Exception) { }
     }
 
     private fun enableIsland() {
