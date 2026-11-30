@@ -610,6 +610,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             prefs.getBoolean("wake_mode_enabled", false) || isWakeServiceRunning()
         }, { toggleWakeMode() })
         addToggle("مکالمه زنده", { liveModeActive }, { toggleLiveMode() })
+        addToggle("Read & Remember (دریافت متن از برنامه‌ها)", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.READ_REMEMBER) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.READ_REMEMBER, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.READ_REMEMBER))
+        })
         addToggle("حافظه موقت", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_WORKING) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.MEMORY_WORKING, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_WORKING))
         })
