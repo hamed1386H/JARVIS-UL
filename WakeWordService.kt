@@ -170,6 +170,9 @@ class WakeWordService : Service() {
             val chunk = ShortArray(rate * 2)
 
             while (running.get() && !Thread.currentThread().isInterrupted) {
+                if (wakeLock?.isHeld != true) {
+                    try { wakeLock?.acquire(10L * 60L * 60L * 1000L) } catch (_: Exception) { }
+                }
                 var offset = 0
                 while (offset < chunk.size && running.get() && !Thread.currentThread().isInterrupted) {
                     val count = recorder.read(chunk, offset, chunk.size - offset)
