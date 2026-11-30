@@ -656,10 +656,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         } else {
                             prefs.edit().putString("wake_phrase_custom", phrase).apply()
                             reply("عبارت بیدارباش اختصاصی ذخیره شد. از این پس «$phrase» هم قابل استفاده است.")
-                            if (isWakeServiceRunning()) {
-                                stopService(Intent(this@MainActivity, WakeWordService::class.java))
-                                startWakeServiceNow()
-                            }
                         }
                     }.show()
             }
