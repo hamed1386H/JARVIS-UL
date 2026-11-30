@@ -25,7 +25,7 @@ class JarvisProviderRouter(context: Context) {
         Provider("cohere", "Cohere", "https://api.cohere.com/v2", "command-r7b-12-2024", Protocol.COHERE, true),
         Provider("github_copilot", "GitHub Copilot", "https://api.githubcopilot.com", "gpt-4o", Protocol.OPENAI, true),
         Provider("opencode_go", "OpenCode Go", "", "", Protocol.OPENAI, true),
-        Provider("ollama", "Ollama محلی", "http://localhost:11434", "llava:7b", Protocol.OLLAMA, false),
+        Provider("ollama", "Ollama محلی", "http://localhost:11434", "moondream:1.8b", Protocol.OLLAMA, false),
         Provider("custom", "سرویس سفارشی", "", "", Protocol.OPENAI, true)
     )
 
