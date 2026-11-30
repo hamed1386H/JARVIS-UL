@@ -17,7 +17,7 @@ on:
     branches: [ main ]
     paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'AndroidManifest.xml', 'MainActivity.kt', 'IncomingSmsReceiver.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
   push:
-    branches: [ main, master ]
+    branches: [ main, master, 'jarvis/fullscreen-chat-background-search' ]
     paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'AndroidManifest.xml', 'MainActivity.kt', 'IncomingSmsReceiver.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
 
 permissions:
@@ -62,7 +62,7 @@ jobs:
           echo "Source inputs are present. APK packaging was not started."
 
   build:
-    if: github.event_name == 'workflow_dispatch' && inputs.build_apk == 'yes'
+    if: (github.event_name == 'workflow_dispatch' && inputs.build_apk == 'yes') || (github.event_name == 'push' && github.ref == 'refs/heads/jarvis/fullscreen-chat-background-search')
     runs-on: ubuntu-latest
     env:
       JARVIS_SIGNING_CONFIGURED: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' && secrets.JARVIS_EXPECTED_CERT_SHA256 != '' }}
