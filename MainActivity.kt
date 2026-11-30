@@ -397,7 +397,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         dynamicIsland.text = label
         try {
-            sendBroadcast(Intent(this, DynamicIslandService::class.java).setAction(DynamicIslandService.ACTION_MODE)
+            sendBroadcast(Intent(DynamicIslandService.ACTION_MODE).setPackage(packageName)
                 .putExtra(DynamicIslandService.EXTRA_LABEL, label)
                 .putExtra(DynamicIslandService.EXTRA_COLOR, when (mode) {
                     JarvisOrbView.Mode.LISTENING -> Color.rgb(45, 190, 235)
