@@ -398,12 +398,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (lastSpeechText == requestedText && lastTtsEvent == "درخواست پخش ارسال شد") {
                 lastTtsError = "موتور گفتار تا ۸ ثانیه شروع پخش را گزارش نکرد."
                 pendingSpeech = requestedText
-                if (true) {
-                    fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
-                } else {
-                    status.text = "موتور گفتار درخواست را پذیرفت اما پخش را شروع نکرد؛ گزارش سلامت را بررسی کن."
-                    setJarvisMode(JarvisOrbView.Mode.IDLE)
-                }
+                fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
             }
         }
         ttsPlaybackWatchdogHandler.postDelayed(ttsPlaybackWatchdogRunnable!!, 8000L)
@@ -3015,11 +3010,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     runOnUiThread {
                         if (::orbView.isInitialized) { orbView.setAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
                         pendingSpeech = lastSpeechText
-                        if (true) {
-                            fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای دیگر…")
-                        } else {
-                            status.text = "موتور گفتار نتوانست صدا را پخش کند؛ گزارش سلامت را بررسی کن."
-                        }
+                        fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای دیگر…")
                         if (wakePromptPending && activityVisible && !isFinishing) {
                             wakePromptPending = false
                             wakeCommandInProgress = true
