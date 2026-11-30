@@ -458,7 +458,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(5), dp(2), dp(5), dp(8))
         })
         fun addFeatureToggle(label: String, isEnabled: () -> Boolean, toggle: () -> Unit) {
-            lateinit var control: Button
+            val control = Button(this)
             fun refresh() {
                 val active = isEnabled()
                 control.text = "$label   •   " + if (active) "ON" else "OFF"
@@ -471,7 +471,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     setStroke(dp(1), if (active) Color.rgb(75, 210, 135) else Color.rgb(235, 105, 115))
                 }
             }
-            control = Button(this).apply {
+            control.apply {
                 textSize = 13f
                 isAllCaps = false
                 setTextColor(Color.WHITE)
@@ -491,7 +491,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         addFeatureToggle("هوش مصنوعی محلی", { prefs.getBoolean("local_ai_enabled", true) }, { toggleLocalAi() })
         addFeatureToggle("گفتگوی زنده", { liveModeActive }, { toggleLiveMode() })
-        addFeatureToggle("گوش‌به‌زنگ", { prefs.getBoolean("wake_mode_enabled", false) && isWakeServiceRunning() }, { toggleWakeMode() })
+        addFeatureToggle("گوش‌به‌زنگ", { prefs.getBoolean("wake_mode_enabled", false) }, { toggleWakeMode() })
         panel.addView(toggleCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         lateinit var dialog: AlertDialog
         for (g in groups.indices) {
