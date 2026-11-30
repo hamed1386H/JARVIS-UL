@@ -194,7 +194,7 @@ ${candidates.joinToString("\n")}
 فقط مسیر فایل‌های واقعاً لازم را انتخاب کن؛ حداکثر 4 فایل. مسیر جدید نساز و فایل ناموجود انتخاب نکن.
 فقط JSON معتبر برگردان، بدون Markdown: {"files":["path/one","path/two"]}
 """.trimIndent()
-                val selection = extractJsonObject(agent.askOnline(selectionPrompt))
+                val selection = extractJsonObject(agent.askOnline(selectionPrompt, 24000, 12000))
                 val selected = selection.optJSONArray("files") ?: throw IOException("مدل مسیر فایل‌های مرتبط را در قالب معتبر برنگرداند.")
                 val allowed = candidates.toSet()
                 val paths = (0 until selected.length()).mapNotNull { selected.optString(it).takeIf { p -> p in allowed } }.distinct().take(4)
@@ -228,7 +228,7 @@ $task
 فایل‌های فعلی:
 $filePayload
 """.trimIndent()
-                val proposal = extractJsonObject(agent.askOnline(editPrompt))
+                val proposal = extractJsonObject(agent.askOnline(editPrompt, 42000, 48000))
                 val changes = proposal.optJSONArray("changes") ?: throw IOException("پیشنهاد تغییر معتبر نیست.")
                 val proposed = mutableListOf<Pair<String, String>>()
                 for (i in 0 until changes.length()) {
