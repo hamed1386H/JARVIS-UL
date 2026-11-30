@@ -44,6 +44,7 @@ class DynamicIslandService : Service() {
     private var initialY = 0
     private var dragMoved = false
     private var pulseAnimator: ValueAnimator? = null
+    private var pulseDuration = -1L
     private val gestureHandler = Handler(Looper.getMainLooper())
     private var longPressTriggered = false
     private var activeDownloadId = -1L
@@ -307,14 +308,17 @@ class DynamicIslandService : Service() {
 
     private fun updatePulseAnimation() {
         val view = islandView ?: return
+        val duration = prefs.getLong(KEY_ANIMATION_SPEED, 1400L).coerceIn(500L, 4000L)
+        if (prefs.getBoolean(KEY_ANIMATION, true) && pulseAnimator?.isStarted == true && pulseDuration == duration) return
         pulseAnimator?.cancel()
         pulseAnimator = null
+        pulseDuration = -1L
         if (!prefs.getBoolean(KEY_ANIMATION, true)) {
             val opacity = prefs.getFloat(KEY_OPACITY, 1f).coerceIn(0.45f, 1f)
             view.alpha = opacity * if (prefs.getBoolean(KEY_DIM, false)) 0.78f else 1f
             return
         }
-        val duration = prefs.getLong(KEY_ANIMATION_SPEED, 1400L).coerceIn(500L, 4000L)
+        pulseDuration = duration
         val animator = ValueAnimator.ofFloat(0.82f, 1f).apply {
             this.duration = duration
             repeatCount = ValueAnimator.INFINITE
