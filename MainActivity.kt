@@ -659,6 +659,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             child == null || child.height - (chatScroll.scrollY + chatScroll.height) <= dp(48)
         } else true
         log.append("\n\n$who: $message")
+        if (log.length() > 24000) log.text = log.text.toString().takeLast(16000)
         // Keep the newest message in view unless the user is deliberately reading older messages.
         if (::chatScroll.isInitialized && wasNearBottom) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
@@ -2675,14 +2676,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val answer = if (onlineConfigured) {
                     try {
                         agentCore.askOnline(
-                            prompt.take(4000),
+                            prompt.take(2400),
+                            maxOutputChars = 4500,
                             history = conversation
                         ).trim()
                     } catch (onlineError: Exception) {
                         if (!localEnabled || !localAi.isLoaded()) throw onlineError
                         runOnUiThread { status.text = "اتصال آنلاین ناموفق؛ تلاش با مدل محلی…" }
                         val localPrompt = agentCore.buildLocalPrompt(prompt, conversation)
-                        localAi.generate(localPrompt, 220).trim()
+                        localAi.generate(localPrompt, 180).trim()
                     }
                 } else {
                     val localPrompt = agentCore.buildLocalPrompt(prompt, conversation)
