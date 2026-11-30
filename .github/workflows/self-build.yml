@@ -74,6 +74,45 @@ jobs:
           install -D jarvis_whisper.cpp "$ROOT/app/src/main/cpp/jarvis_whisper.cpp"
           install -D CMakeLists.txt "$ROOT/app/src/main/cpp/CMakeLists.txt"
           cp -R launcher-res/. "$ROOT/app/src/main/res/"
+          install -D JarvisLiteRtLmEngine.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisLiteRtLmEngine.kt"
+          python3 - "$ROOT" <<'PY'
+          import re, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          app_gradle = root / "app" / "build.gradle"
+          if not app_gradle.exists():
+              raise SystemExit("app/build.gradle missing")
+          gradle_text = app_gradle.read_text()
+          dependency = "implementation 'com.google.ai.edge.litertlm:litertlm-android:0.18.0'"
+          if dependency not in gradle_text:
+              gradle_text, count = re.subn(r'(dependencies\s*\{)', r'\1\n    ' + dependency, gradle_text, count=1)
+              if count != 1:
+                  raise SystemExit("Could not add LiteRT-LM dependency")
+              app_gradle.write_text(gradle_text)
+          # LiteRT-LM 0.18.x requires a Kotlin 2.3+ compiler.
+          for path in root.rglob("*.gradle*"):
+              if not path.is_file():
+                  continue
+              text = path.read_text(errors="ignore")
+              text = re.sub(r"(id\s*['\"]org\.jetbrains\.kotlin\.android['\"]\s*version\s*['\"])[^'\"]+", r"\g<1>2.3.21", text)
+              text = re.sub(r"(kotlin-gradle-plugin:)[0-9.]+", r"\g<1>2.3.21", text)
+              path.write_text(text)
+          catalog = root / "gradle" / "libs.versions.toml"
+          if catalog.exists():
+              text = catalog.read_text()
+              text = re.sub(r'(?m)^(kotlin\s*=\s*")[^"]+(")', r'\g<1>2.3.21\2', text)
+              catalog.write_text(text)
+          settings = root / "settings.gradle"
+          if settings.exists():
+              text = settings.read_text()
+              if "org.jetbrains.kotlin.android" not in text and "org.jetbrains.kotlin.android" not in gradle_text:
+                  if re.search(r'pluginManagement\s*\{', text):
+                      text = re.sub(r'(pluginManagement\s*\{)', r"\1\n    plugins { id 'org.jetbrains.kotlin.android' version '2.3.21' }", text, count=1)
+                  else:
+                      text = "pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() }; plugins { id 'org.jetbrains.kotlin.android' version '2.3.21' } }\n" + text
+                  settings.write_text(text)
+          print("LiteRT-LM 0.18.0 dependency and Kotlin 2.3.21 compatibility configured.")
+          PY
           python3 - "$ROOT/app/src/main/AndroidManifest.xml" <<'PY'
           import sys
           from pathlib import Path
