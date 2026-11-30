@@ -634,10 +634,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun formatChatMessage(raw: String): CharSequence {
         var source = raw
-            .replace(Regex("(?i)<br\\s*/?>"), "\\n")
+            .replace(Regex("(?i)<br\\s*/?>"), "\n")
             .replace(Regex("<(https?://[^>\\s]+)>"), "$1")
-            .replace(Regex("</?(?:p|div|span|table|tr|td|th|ul|ol|li)[^>]*>", RegexOption.IGNORE_CASE), "\\n")
+            .replace(Regex("</?(?:p|div|span|table|tr|td|th|ul|ol|li)[^>]*>", RegexOption.IGNORE_CASE), "\n")
             .replace(Regex("<[^>]+>"), "")
+        source = source.lines().map { line ->
+            when {
+                line.trim().matches(Regex("\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)+\\|?")) -> ""
+                line.trimStart().startsWith("#") -> line.trimStart().replace(Regex("^#{1,6}\\s*"), "")
+                line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") -> line.replaceFirst(Regex("^\\s*[-*]\\s+"), "• ")
+                else -> line.replace(" | ", "   │   ").trimEnd()
+            }
+        }.joinToString("\\n")
         val out = android.text.SpannableStringBuilder(source)
 
         fun replaceStyled(pattern: Regex, style: Any) {
@@ -673,18 +681,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
 
-        // Headings and list markers are made readable instead of exposing Markdown syntax.
-        val lines = out.toString().split("\\n")
-        val cleaned = lines.map { line ->
-            when {
-                line.trim().matches(Regex("\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)+\\|?")) -> ""
-                line.trimStart().startsWith("#") -> line.trimStart().replace(Regex("^#{1,6}\\s*"), "")
-                line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") -> line.replaceFirst(Regex("^\\s*[-*]\\s+"), "• ")
-                else -> line.replace(" | ", "   │   ").trimEnd()
-            }
-        }.joinToString("\\n")
-        out.clear()
-        out.append(cleaned)
         android.text.util.Linkify.addLinks(out, android.text.util.Linkify.WEB_URLS)
         return out
     }
@@ -694,7 +690,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val child = chatScroll.getChildAt(0)
             child == null || child.height - (chatScroll.scrollY + chatScroll.height) <= dp(48)
         } else true
-        val content = android.text.SpannableStringBuilder("\\n\\n$who: ")
+        val content = android.text.SpannableStringBuilder("\n\n$who: ")
         content.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 2, content.length,
             android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         content.append(formatChatMessage(message))
