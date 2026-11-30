@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.telephony.SmsManager
 import android.telephony.SmsMessage
+import org.json.JSONObject
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
@@ -30,7 +31,7 @@ class IncomingSmsReceiver : BroadcastReceiver() {
             try {
                 val bytes = pdu as? ByteArray ?: return@mapNotNull null
                 if (Build.VERSION.SDK_INT >= 23) SmsMessage.createFromPdu(bytes, format)
-                else @Suppress("DEPRECATION") SmsMessage.createFromPdu(bytes)
+                else SmsMessage.createFromPdu(bytes)
             } catch (_: Exception) { null }
         }
         if (messages.isEmpty()) return
