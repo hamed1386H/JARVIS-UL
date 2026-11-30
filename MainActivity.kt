@@ -1081,7 +1081,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun scheduleLiveRestart() {
-        if (!liveModeActive || !activityVisible || isFinishing) return
+        if (!liveModeActive || !activityVisible || isFinishing || (::tts.isInitialized && tts.isSpeaking)) return
         cancelLiveRestart()
         liveRestartRunnable = Runnable {
             if (liveModeActive && activityVisible && !isFinishing && !androidRecognitionActive && !voiceCaptureActive.get()) {
@@ -1092,6 +1092,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun beginListening() {
+        // Android's external recognizer cannot expose a controllable echo-canceller reference.
+        // Never start it while JARVIS speaker playback is active.
+        if (::tts.isInitialized && tts.isSpeaking) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), requestMic)
             return
@@ -2749,6 +2752,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         lastSpeechText = message.trim()
+        setTtsPlaybackGuard(true)
         lastTtsEvent = "درخواست پخش ارسال شد"
         lastTtsError = "ندارد"
         lastTtsAudioPeak = 0f
@@ -2764,6 +2768,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }, "jarvis_${System.nanoTime()}")
         } catch (_: Exception) { TextToSpeech.ERROR }
         if (result == TextToSpeech.ERROR) {
+            setTtsPlaybackGuard(false)
             lastTtsEvent = "ارسال درخواست پخش ناموفق بود"
             lastTtsError = "TextToSpeech.speak returned ERROR"
             if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
@@ -2771,8 +2776,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
         } else {
             scheduleTtsPlaybackWatchdog()
-            if (liveModeActive && activityVisible) scheduleLiveRestart()
+            // Listening restarts only after onDone, never during speaker playback.
         }
+    }
+
+    private fun setTtsPlaybackGuard(active: Boolean) {
+        getSharedPreferences("cht_ai", MODE_PRIVATE).edit()
+            .putBoolean("tts_playback_active", active).apply()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -2861,6 +2871,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     runOnUiThread { if (::orbView.isInitialized) { setJarvisMode(JarvisOrbView.Mode.SPEAKING); orbView.setAudioLevel(0.15f) } }
                 }
                 override fun onDone(utteranceId: String?) {
+                    setTtsPlaybackGuard(false)
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار کامل شد"
                     lastTtsDoneAt = System.currentTimeMillis()
@@ -2879,6 +2890,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
                 override fun onError(utteranceId: String?) {
+                    setTtsPlaybackGuard(false)
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "خطا هنگام پخش گفتار"
                     lastTtsError = "TTS engine reported playback error"
@@ -2957,6 +2969,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         cancelTtsInitTimeout()
         cancelTtsPlaybackWatchdog()
+        setTtsPlaybackGuard(false)
         if (modelReceiverRegistered) {
             try { unregisterReceiver(modelDownloadReceiver) } catch (_: Exception) { }
             modelReceiverRegistered = false
