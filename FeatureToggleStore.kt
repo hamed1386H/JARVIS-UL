@@ -20,7 +20,7 @@ class FeatureToggleStore(context: Context) {
         LOCAL_AI("feature_local_ai", "هوش محلی", true, true),
         ONLINE_AI("feature_online_ai", "هوش آنلاین", true),
         WAKE_WORD("feature_wake_word", "کلمه بیدارباش", true),
-        LIVE_MODE("feature_live_mode", "حالت مکالمه زنده", true),
+        LIVE_MODE("feature_live_mode", "حالت مکالمه زنده", true, true),
         VOICE_INPUT("feature_voice_input", "ورودی صوتی", true, true),
         VOICE_OUTPUT("feature_voice_output", "خروجی صوتی", true, true),
         MUSIC_CONTROL("feature_music_control", "کنترل موسیقی", true, true),
