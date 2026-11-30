@@ -77,10 +77,9 @@ class JarvisRoutineStore(context: Context) {
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
         val alarm = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarm.setInexactRepeating(
+        alarm.setAndAllowWhileIdle(
             AlarmManager.RTC_WAKEUP,
             calendar.timeInMillis,
-            AlarmManager.INTERVAL_DAY,
             pendingIntent(routine.id, PendingIntent.FLAG_UPDATE_CURRENT)
         )
     }
