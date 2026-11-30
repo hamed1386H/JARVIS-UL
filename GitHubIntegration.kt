@@ -107,9 +107,11 @@ class JarvisGitHubSettings(private val activity: Activity) {
                 status.text = "در حال آزمایش اتصال به GitHub…"
                 runRequest(status) {
                     val api = GitHubApi(vault.read())
-                    val user = api.get("/user").optString("login", "کاربر")
+                    // Fine-grained PATs can be restricted from the /user endpoint.
+                    // Verify the actual target repository instead of requiring user-profile scope.
                     val repository = api.get("/repos/$selectedOwner/$selectedRepo")
-                    "اتصال موفق شد. حساب: $user\nمخزن: ${repository.optString("full_name", "$selectedOwner/$selectedRepo")}\nشاخه پیش‌فرض: ${repository.optString("default_branch", "نامشخص")}"
+                    val account = repository.optJSONObject("owner")?.optString("login").orEmpty().ifBlank { selectedOwner }
+                    "اتصال موفق شد. حساب مالک مخزن: $account\nمخزن: ${repository.optString("full_name", "$selectedOwner/$selectedRepo")}\nشاخه پیش‌فرض: ${repository.optString("default_branch", "نامشخص")}"
                 }
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
