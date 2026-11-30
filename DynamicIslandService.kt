@@ -65,6 +65,7 @@ class DynamicIslandService : Service() {
         }
         ensureOverlay()
         renderOverlay()
+        isRunning = islandView != null
         return START_STICKY
     }
 
@@ -228,6 +229,7 @@ class DynamicIslandService : Service() {
         } catch (_: Exception) { }
         islandView = null
         layoutParams = null
+        isRunning = false
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
         super.onDestroy()
     }
@@ -235,6 +237,8 @@ class DynamicIslandService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
+        @Volatile var isRunning: Boolean = false
+            private set
         const val PREFS = "jarvis_dynamic_island"
         const val KEY_ENABLED = "enabled"
         const val KEY_AUTO_START = "auto_start"
