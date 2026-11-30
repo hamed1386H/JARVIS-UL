@@ -146,7 +146,7 @@ jobs:
               settings.write_text(text)
           print("LiteRT-LM 0.18.0 dependency and Kotlin 2.3.21 compatibility configured.")
           PY
-         python3 - "$ROOT/app/src/main/AndroidManifest.xml" <<'PY'
+          python3 - "$ROOT/app/src/main/AndroidManifest.xml" <<'PY'
           import sys
           from pathlib import Path
           p = Path(sys.argv[1])
