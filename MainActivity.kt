@@ -833,6 +833,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showAddDailyRoutineDialog() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 105)
+            reply("برای نمایش یادآورهای روزانه، اجازه اعلان لازم است. پس از تأیید مجوز، دوباره مدیریت روتین‌ها را باز کن.")
+            return
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(4))
