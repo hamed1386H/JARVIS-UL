@@ -90,9 +90,13 @@ jobs:
         run: |
           cat > "$RUNNER_TEMP/jvm-target.init.gradle" <<'EOF'
           allprojects {
+            tasks.withType(org.gradle.api.tasks.compile.JavaCompile).configureEach {
+              sourceCompatibility = "17"
+              targetCompatibility = "17"
+            }
             tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach {
               if (hasProperty("kotlinOptions")) {
-                kotlinOptions.jvmTarget = "1.8"
+                kotlinOptions.jvmTarget = "17"
               }
             }
           }
