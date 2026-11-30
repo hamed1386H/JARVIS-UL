@@ -106,7 +106,6 @@ class JarvisRoutineStore(context: Context) {
     companion object {
         const val ACTION_FIRE = "com.chtai.assistant.ROUTINE_FIRE"
         const val EXTRA_ROUTINE_ID = "routine_id"
-        const val EXTRA_ROUTINE_COMMAND = "routine_command"
         private const val KEY_ROUTINES = "jarvis_daily_routines_v1"
     }
 }
