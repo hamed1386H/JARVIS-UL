@@ -108,6 +108,10 @@ class DynamicIslandService : Service() {
                         try { windowManager?.updateViewLayout(island, lp) } catch (_: Exception) { }
                         true
                     }
+                    MotionEvent.ACTION_UP -> {
+                        prefs.edit().putInt(KEY_X, lp.x).putInt(KEY_Y, lp.y).apply()
+                        false
+                    }
                     else -> false
                 }
             }
@@ -137,6 +141,11 @@ class DynamicIslandService : Service() {
             setColor(Color.argb((245 * opacity).toInt(), 8, 8, 25))
             cornerRadius = 100f
             setStroke(2, color)
+        }
+        params?.let { lp ->
+            lp.x = prefs.getInt(KEY_X, lp.x)
+            lp.y = prefs.getInt(KEY_Y, lp.y)
+            try { windowManager?.updateViewLayout(island, lp) } catch (_: Exception) { }
         }
     }
 
