@@ -57,6 +57,7 @@ jobs:
           install -D JarvisOrbView.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisOrbView.kt"
           install -D SelfRepairEngine.kt "$ROOT/app/src/main/java/com/chtai/assistant/SelfRepairEngine.kt"
           install -D FeatureToggleStore.kt "$ROOT/app/src/main/java/com/chtai/assistant/FeatureToggleStore.kt"
+          install -D JarvisMemoryStore.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisMemoryStore.kt"
           install -D DynamicIslandService.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandService.kt"
           install -D DynamicIslandSettingsActivity.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandSettingsActivity.kt"
           install -D DynamicIslandBootReceiver.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandBootReceiver.kt"
