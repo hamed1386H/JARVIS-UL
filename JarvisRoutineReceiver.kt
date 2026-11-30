@@ -53,6 +53,7 @@ class JarvisRoutineReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .build()
         manager.notify(routine.id.hashCode(), notification)
+        try { JarvisRoutineStore(context).rescheduleAll() } catch (_: Exception) { }
         val islandPrefs = context.getSharedPreferences(DynamicIslandService.PREFS, Context.MODE_PRIVATE)
         if (islandPrefs.getBoolean(DynamicIslandService.KEY_ENABLED, false) && Settings.canDrawOverlays(context)) {
             try {
