@@ -67,7 +67,7 @@ class JarvisAgentCore(context: Context) {
         پاسخ پیش‌فرض فارسی، روشن، کاربردی و متناسب با سطح دانش کاربر باشد.
     """.trimIndent()
 
-    fun askOnline(userText: String, maxInputChars: Int = 12000, maxOutputChars: Int = 12000, history: JSONArray? = null, connectTimeoutMs: Int = 8000, readTimeoutMs: Int = 25000): String {
+    fun askOnline(userText: String, maxInputChars: Int = 12000, maxOutputChars: Int = 12000, history: JSONArray? = null, connectTimeoutMs: Int = 5000, readTimeoutMs: Int = 18000): String {
         require(userText.isNotBlank()) { "پیام خالی است." }
         val target = normalizedEndpoint()
         val modelName = model().trim()
