@@ -2128,7 +2128,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (!looksConditional) return false
         if (!prefs.getBoolean("conditional_commands_enabled", false)) { reply("فرمان‌های شرطی خاموش است؛ آن را در تنظیمات روشن کن."); return true }
         if (!prefs.getBoolean("auto_sms_enabled", false)) { reply("برای اجرای این فرمان، ارسال خودکار پیامک باید روشن باشد."); return true }
-        val cityFromCommand = Regex("""(?:هواشناسی|آب\\s*و\\s*هوا).*?(?:برای|در)\\s+(.+?)\\s+(?:رو|را)?\\s*(?:چک|بررسی)""").find(q)?.groupValues?.get(1)?.trim()
+        val cityFromCommand = Regex("""(?:هواشناسی|آب\s*و\s*هوا).*?(?:برای|در)\s+(.+?)\s+(?:رو|را)?\s*(?:چک|بررسی)""").find(q)?.groupValues?.get(1)?.trim()
         val city = cityFromCommand?.takeIf { it.isNotBlank() } ?: prefs.getString("weather_city", "").orEmpty().trim()
         if (city.isBlank()) { reply("ابتدا شهر پیش‌بینی هوا را در تنظیمات مشخص کن یا نام شهر را در فرمان بگو."); return true }
         val match = Regex("""(?:اگر|اگه).*?فردا.*?(?:بارون|باران|بارندگی).*?(?:به|برای)\s+(.+?)\s+(?:پیام\s*بده|پیامک\s*بده).*?(?:بنویس|متن(?:ش)?|بگو)\s*[:：،,-]*\s*(.+)$""").find(q)
