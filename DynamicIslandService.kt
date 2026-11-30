@@ -8,6 +8,10 @@ import android.app.Service
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ComponentName
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.view.View
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.Typeface
@@ -25,6 +29,7 @@ class DynamicIslandService : Service() {
     private var island: LinearLayout? = null
     private var title: TextView? = null
     private var detail: TextView? = null
+    private var mediaRow: LinearLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private val prefs by lazy { getSharedPreferences("cht_ai", Context.MODE_PRIVATE) }
 
@@ -46,6 +51,7 @@ class DynamicIslandService : Service() {
                     applyStyle(prefs.getInt(KEY_COLOR, Color.rgb(115, 91, 225)))
                 }
                 ACTION_STYLE -> applyStyle(prefs.getInt(KEY_COLOR, Color.rgb(115, 91, 225)))
+                ACTION_MEDIA_REFRESH -> refreshMediaInfo()
             }
         }
     }
@@ -64,7 +70,7 @@ class DynamicIslandService : Service() {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentIntent(open).setOngoing(true).build())
         showIsland()
-        val filter = IntentFilter().apply { addAction(ACTION_MODE); addAction(ACTION_NOTIFICATION); addAction(ACTION_STYLE) }
+        val filter = IntentFilter().apply { addAction(ACTION_MODE); addAction(ACTION_NOTIFICATION); addAction(ACTION_STYLE); addAction(ACTION_MEDIA_REFRESH) }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(modeReceiver, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(modeReceiver, filter)
     }
@@ -90,6 +96,25 @@ class DynamicIslandService : Service() {
             setPadding(34, 15, 34, 15)
             addView(title, LinearLayout.LayoutParams(-1, -2))
             addView(detail, LinearLayout.LayoutParams(-1, -2))
+            mediaRow = LinearLayout(this@DynamicIslandService).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+                visibility = View.GONE
+                fun control(symbol: String, action: () -> Unit) = TextView(this@DynamicIslandService).apply {
+                    text = symbol; textSize = 16f; gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE); setPadding(18, 5, 18, 5)
+                    setOnClickListener { action() }
+                }
+                addView(control("⏮") { sendMediaCommand { it.transportControls.skipToPrevious() } })
+                addView(control("▶/Ⅱ") { sendMediaCommand { controller ->
+                    val state = controller.playbackState?.state
+                    if (state == android.media.session.PlaybackState.STATE_PLAYING ||
+                        state == android.media.session.PlaybackState.STATE_BUFFERING) controller.transportControls.pause()
+                    else controller.transportControls.play()
+                } })
+                addView(control("⏭") { sendMediaCommand { it.transportControls.skipToNext() } })
+            }
+            addView(mediaRow, LinearLayout.LayoutParams(-1, -2))
             elevation = 18f
             setOnClickListener {
                 val launch = Intent(this@DynamicIslandService, MainActivity::class.java)
@@ -108,7 +133,43 @@ class DynamicIslandService : Service() {
             x = prefs.getInt(KEY_X, 0); y = prefs.getInt(KEY_Y, (resources.displayMetrics.density * 12).toInt())
         }
         applyStyle(prefs.getInt(KEY_COLOR, Color.rgb(115, 91, 225)))
-        try { windowManager?.addView(island, params) } catch (_: Exception) { stopSelf() }
+        try { windowManager?.addView(island, params); refreshMediaInfo() } catch (_: Exception) { stopSelf() }
+    }
+
+    private fun activeMediaController(): MediaController? {
+        return try {
+            val manager = getSystemService(MEDIA_SESSION_SERVICE) as MediaSessionManager
+            val sessions = manager.getActiveSessions(ComponentName(this, JarvisNotificationListener::class.java))
+            sessions.firstOrNull { it.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING }
+                ?: sessions.firstOrNull()
+        } catch (_: SecurityException) { null } catch (_: Exception) { null }
+    }
+
+    private fun sendMediaCommand(command: (MediaController) -> Unit) {
+        val controller = activeMediaController()
+        if (controller == null) {
+            detail?.text = "برای کنترل موسیقی، دسترسی اعلان‌ها را فعال کن و یک پخش‌کننده باز کن."
+            detail?.visibility = View.VISIBLE
+            return
+        }
+        try { command(controller); refreshMediaInfo() } catch (_: Exception) {
+            detail?.text = "کنترل رسانه در این پخش‌کننده پشتیبانی نمی‌شود."
+            detail?.visibility = View.VISIBLE
+        }
+    }
+
+    private fun refreshMediaInfo() {
+        val controller = activeMediaController()
+        if (controller == null) {
+            mediaRow?.visibility = View.GONE
+            return
+        }
+        val metadata = controller.metadata
+        val artist = metadata?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+        val track = metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+        detail?.text = listOf(track, artist).filter { it.isNotBlank() }.joinToString(" — ")
+        detail?.visibility = if (detail?.text.isNullOrBlank()) View.GONE else View.VISIBLE
+        mediaRow?.visibility = View.VISIBLE
     }
 
     private fun applyStyle(color: Int) {
@@ -147,6 +208,7 @@ class DynamicIslandService : Service() {
         const val ACTION_MODE = "com.chtai.assistant.DYNAMIC_ISLAND_MODE"
         const val ACTION_NOTIFICATION = "com.chtai.assistant.DYNAMIC_ISLAND_NOTIFICATION"
         const val ACTION_STYLE = "com.chtai.assistant.DYNAMIC_ISLAND_STYLE"
+        const val ACTION_MEDIA_REFRESH = "com.chtai.assistant.DYNAMIC_ISLAND_MEDIA_REFRESH"
         const val EXTRA_LABEL = "label"
         const val EXTRA_COLOR = "color"
         const val EXTRA_APP = "app"
