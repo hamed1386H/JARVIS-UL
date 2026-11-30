@@ -66,7 +66,8 @@ class JarvisTaskPlanner(context: Context) {
     }
 
     companion object {
-        fun parseModelPlan(raw: String): List<String>? = try {
+        fun parseModelPlan(raw: String): List<String>? {
+            return try {
             val fence = Char(96).toString().repeat(3)
             val cleaned = raw.trim().removePrefix(fence + "json").removePrefix(fence).removeSuffix(fence).trim()
             val start = cleaned.indexOf('{')
@@ -82,6 +83,7 @@ class JarvisTaskPlanner(context: Context) {
                     require(it.isNotBlank() && it.length <= 160)
                 }
             }
-        } catch (_: Exception) { null }
+            } catch (_: Exception) { null }
+        }
     }
 }
