@@ -3643,6 +3643,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun speak(message: String) {
         if (!prefs.getBoolean("voice_output_enabled", true)) {
             setJarvisMode(JarvisOrbView.Mode.IDLE)
+            if (wakePromptPending && activityVisible && !isFinishing) {
+                wakePromptPending = false
+                wakeCommandInProgress = true
+                beginListening()
+            } else if (wakeMode && activityVisible && !isFinishing && !wakeCommandInProgress) {
+                startWakeServiceNow()
+            }
             return
         }
         if (!::tts.isInitialized) {
