@@ -2452,6 +2452,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (handleTypeTextCommand(raw)) return
         if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.MULTI_STEP_AGENT) && handleTaskControlCommand(raw)) return
         val q = normalize(raw).trim()
+        if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_HABITS)) {
+            val habitCategory = when {
+                listOf("آهنگ", "موسیقی", "پخش کن", "بعدی", "قبلی").any { q.contains(normalize(it)) } -> "music"
+                listOf("هوا", "باران", "بارون", "دما").any { q.contains(normalize(it)) } -> "weather"
+                listOf("دانلود", "سرعت دانلود", "وضعیت دانلود").any { q.contains(normalize(it)) } -> "download"
+                listOf("صفحه را بخوان", "صفحه رو بخون", "محتوای صفحه").any { q.contains(normalize(it)) } -> "screen_read"
+                (q.contains("باز کن") || q.contains("اجرا کن")) && !q.contains("تنظیمات") -> "app_launch"
+                else -> null
+            }
+            if (habitCategory != null) {
+                try {
+                    memoryStore.observeHabit(habitCategory)?.let {
+                        addLog("حافظه", it.text + "؛ فقط دسته‌بندی فرمان ذخیره شد، نه متن خام آن.")
+                    }
+                } catch (_: Exception) { }
+            }
+        }
         if (q == normalize("تأیید اصلاحیه") || q == normalize("تایید اصلاحیه")) {
             approvePendingSelfRepair()
             return
