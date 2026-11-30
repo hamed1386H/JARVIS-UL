@@ -609,6 +609,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         addToggle("هوش مصنوعی محلی", { prefs.getBoolean("local_ai_enabled", true) }, { toggleLocalAi() })
+        addToggle("ورودی صوتی", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.VOICE_INPUT, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT))
+        })
         addToggle("کلمه بیدارباش / گوش‌به‌زنگ", {
             prefs.getBoolean("wake_mode_enabled", false) || isWakeServiceRunning()
         }, { toggleWakeMode() })
