@@ -154,7 +154,7 @@ class WakeWordService : Service() {
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not enter recording state" }
 
             retryCount = 0
-            updateNotification("گوش‌به‌زنگ آفلاین فعال است؛ بگو جارویس")
+            updateNotification("گوش‌به‌زنگ آفلاین فعال است؛ بگو جارویس یا بیدار شو")
             val chunk = ShortArray(rate * 2)
 
             while (running.get() && !Thread.currentThread().isInterrupted) {
@@ -173,10 +173,10 @@ class WakeWordService : Service() {
                     .replace("ي", "ی")
                     .replace("ك", "ک")
                     .replace(" ", "")
-                val wakePhrases = listOf("جارویس", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن")
+                val wakePhrases = listOf("جارویس", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن", "بیدارشو", "بیدار")
                 if (wakePhrases.any { heard.contains(it) }) {
                     running.set(false)
-                    updateNotification("جارویس بیدار شد؛ اگر برنامه باز است خودکار گوش می‌دهد، وگرنه اعلان را لمس کن", wakeDetected = true)
+                    updateNotification("جارویس بیدار شد؛ اگر برنامه باز است فرمان را بگو، در غیر این صورت اعلان را لمس کن", wakeDetected = true)
                     sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
                     break
                 }
