@@ -619,6 +619,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addToggle("تعویض خودکار بین ارائه‌دهندگان", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK))
         })
+        addToggle("بینایی صفحه (وضعیت مجوز)", { JarvisScreenVisionService.isEnabled(this) }, {
+            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) { reply("تنظیمات دسترس‌پذیری باز نشد.") }
+        })
+        addToggle("نمایش وضعیت دانلود در جزیره", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS))
+        })
         addToggle("کنترل موسیقی", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL))
         })
@@ -1164,6 +1170,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun toggleLiveMode() {
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.LIVE_MODE)) {
+            reply("مکالمه زنده خاموش است؛ آن را از مرکز کنترل روشن کن.")
+            return
+        }
         if (liveModeActive) {
             liveModeActive = false
             setLiveAudioCommunicationMode(false)
@@ -1197,6 +1207,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun beginListening() {
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT)) {
+            reply("ورودی صوتی خاموش است؛ از مرکز کنترل آن را روشن کن.")
+            return
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), requestMic)
             return
@@ -1715,6 +1729,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, WHISPER_MODEL_FILENAME)
             val id = (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
             prefs.edit().putLong(KEY_WHISPER_DOWNLOAD_ID, id).apply()
+            updateIslandDownloadStatus("دانلود مدل گفتار آغاز شد", true)
             reply("دانلود مدل فارسی Whisper آغاز شد؛ پس از پایان خودکار بارگذاری می‌شود.")
         } catch (e: Exception) { reply("شروع دانلود Whisper ممکن نشد: " + (e.message ?: "خطا")) }
     }
@@ -1768,6 +1783,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun handleWhisperDownloadComplete(id: Long) {
         if (id != prefs.getLong(KEY_WHISPER_DOWNLOAD_ID, -1L)) return
+        updateIslandDownloadStatus("دانلود مدل گفتار پایان یافت", false)
         val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
             if (cursor.moveToFirst() && cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_SUCCESSFUL &&
@@ -2745,6 +2761,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, MODEL_FILENAME)
             val id = manager.enqueue(request)
             prefs.edit().putLong(KEY_MODEL_DOWNLOAD_ID, id).putBoolean("local_ai_enabled", true).apply()
+            updateIslandDownloadStatus("دانلود مدل هوش محلی آغاز شد", true)
             status.text = "دانلود مدل آغاز شد؛ از اعلان‌های گوشی می‌توانی پیشرفت را ببینی."
             reply("دانلود مغز JARVIS آغاز شد. پس از پایان دانلود، مدل به‌صورت خودکار فعال می‌شود.")
         } catch (e: Exception) {
@@ -2754,6 +2771,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun handleModelDownloadComplete(downloadId: Long) {
         if (downloadId != prefs.getLong(KEY_MODEL_DOWNLOAD_ID, -1L)) return
+        updateIslandDownloadStatus("دانلود مدل هوش محلی پایان یافت", false)
         val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val cursor: Cursor? = manager.query(DownloadManager.Query().setFilterById(downloadId))
         var successful = false
@@ -3137,6 +3155,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .show()
     }
 
+    private fun updateIslandDownloadStatus(message: String, active: Boolean) {
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS)) return
+        val islandPrefs = getSharedPreferences(DynamicIslandService.PREFS, Context.MODE_PRIVATE)
+        if (!islandPrefs.getBoolean(DynamicIslandService.KEY_ENABLED, false)) return
+        try {
+            val update = Intent(this, DynamicIslandService::class.java)
+                .setAction(DynamicIslandService.ACTION_UPDATE)
+                .putExtra(DynamicIslandService.EXTRA_MESSAGE, message)
+                .putExtra(DynamicIslandService.EXTRA_DOWNLOAD_ACTIVE, active)
+            ContextCompat.startForegroundService(this, update)
+        } catch (_: Exception) { }
+    }
+
     private fun reply(message: String) {
         status.text = message
         addLog("JARVIS", message)
@@ -3147,7 +3178,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     .setAction(DynamicIslandService.ACTION_UPDATE)
                     .putExtra(DynamicIslandService.EXTRA_MESSAGE, message)
                     .putExtra(DynamicIslandService.EXTRA_AI_ACTIVE,
-                        (prefs.getBoolean("local_ai_enabled", true) && localAi.isLoaded()) || agentCore.isOnlineConfigured())
+                        (prefs.getBoolean("local_ai_enabled", true) && localAi.isLoaded()) ||
+                            (featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI) &&
+                                (providerRouter.configuredCount() > 0 || agentCore.isOnlineConfigured())))
                     .putExtra(DynamicIslandService.EXTRA_MIC_ACTIVE, liveModeActive || isWakeServiceRunning())
                 ContextCompat.startForegroundService(this, update)
             }
