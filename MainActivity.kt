@@ -1824,9 +1824,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             retryTtsInitialization()
             return
         }
+        // Evaluate compound weather-to-SMS commands before the generic weather handler,
+        // otherwise the weather lookup consumes the request and the SMS action never runs.
+        if (handleConditionalWeatherSms(raw)) return
         if (handleDirectWeatherQuery(raw)) return
         if (handleBackgroundWebSearch(raw)) return
-        if (handleConditionalWeatherSms(raw)) return
         val callRequest = parseCallRequest(raw)
         if (callRequest != null) { beginCallFlow(callRequest); return }
         val smsRequest = parseSmsRequest(raw)
