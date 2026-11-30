@@ -165,6 +165,19 @@ class MusicPlaybackService : Service() {
 
     private fun updateNotification(title: String, playing: Boolean) {
         getSystemService(NotificationManager::class.java).notify(notificationId, makeNotification(title, playing))
+        updateIslandStatus(title, playing)
+    }
+
+    private fun updateIslandStatus(title: String, playing: Boolean) {
+        val islandPrefs = getSharedPreferences(DynamicIslandService.PREFS, MODE_PRIVATE)
+        if (!islandPrefs.getBoolean(DynamicIslandService.KEY_ENABLED, false)) return
+        val update = Intent(this, DynamicIslandService::class.java)
+            .setAction(DynamicIslandService.ACTION_UPDATE)
+            .putExtra(DynamicIslandService.EXTRA_MESSAGE, "موسیقی: ${title.take(100)}")
+            .putExtra(DynamicIslandService.EXTRA_MUSIC_ACTIVE, playing)
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(update) else startService(update)
+        } catch (_: Exception) { }
     }
 
     override fun onDestroy() { releasePlayer(); super.onDestroy() }
