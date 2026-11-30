@@ -84,6 +84,117 @@ class SelfRepairEngine(context: Context) {
 
     data class ProposedPatch(val path: String, val summary: String, val content: String)
 
+    /** Automatically selects the most relevant source file; large files are edited through a unique snippet patch. */
+    fun proposeRepairAutomatically(task: String, ai: JarvisAgentCore): ProposedPatch {
+        require(task.isNotBlank() && task.length <= 3000) { "شرح تغییر باید بین ۱ تا ۳۰۰۰ نویسه باشد." }
+        val files = inspectSource().files
+        val lower = task.lowercase()
+        val preferred = when {
+            listOf("صدا", "tts", "گوی", "تلفظ", "میکروفون").any { lower.contains(it) } ->
+                listOf("MainActivity.kt", "WakeWordService.kt")
+            listOf("جزیره", "شناور", "dynamic island").any { lower.contains(it) } ->
+                listOf("DynamicIslandService.kt", "DynamicIslandSettingsActivity.kt", "MainActivity.kt")
+            listOf("حافظه", "یادت", "فراموش").any { lower.contains(it) } ->
+                listOf("JarvisMemoryStore.kt", "MainActivity.kt")
+            listOf("صفحه", "بینایی", "تصویر", "اسکرین").any { lower.contains(it) } ->
+                listOf("JarvisScreenVisionService.kt", "JarvisProviderRouter.kt", "MainActivity.kt")
+            listOf("موسیقی", "آهنگ", "پخش").any { lower.contains(it) } ->
+                listOf("MusicPlaybackService.kt", "MainActivity.kt")
+            listOf("بیدارباش", "wake", "گوش به زنگ").any { lower.contains(it) } ->
+                listOf("WakeWordService.kt", "MainActivity.kt")
+            listOf("ارائه دهنده", "هوش آنلاین", "مدل", "provider", "ai").any { lower.contains(it) } ->
+                listOf("JarvisProviderRouter.kt", "JarvisAgentCore.kt", "MainActivity.kt")
+            listOf("گیت هاب", "خودترمیم", "github").any { lower.contains(it) } ->
+                listOf("SelfRepairEngine.kt", "MainActivity.kt")
+            else -> listOf("MainActivity.kt", "FeatureToggleStore.kt")
+        }
+        val available = files.map { it.path }.toSet()
+        val target = preferred.firstOrNull { it in available }
+            ?: files.firstOrNull { it.path.endsWith(".kt") && it.size <= 14_000 }?.path
+            ?: throw IllegalStateException("هیچ فایل Kotlin قابل بررسی در شاخه فعال پیدا نشد.")
+        val size = files.firstOrNull { it.path == target }?.size ?: 0L
+        return if (size <= 14_000L) proposeRepair(target, task, ai)
+            else proposeRepairSnippet(target, task, ai)
+    }
+
+    private fun proposeRepairSnippet(path: String, task: String, ai: JarvisAgentCore): ProposedPatch {
+        val original = readSource(path)
+        val lower = task.lowercase()
+        val hints = when {
+            listOf("صدا", "tts", "گوی", "تلفظ").any { lower.contains(it) } ->
+                listOf("speak(", "TextToSpeech", "retryTts", "onInit", "showTts")
+            listOf("جزیره", "شناور", "dynamic island").any { lower.contains(it) } ->
+                listOf("DynamicIsland", "showFeatureToggleCenter", "showJarvisSettings")
+            listOf("حافظه", "یادت", "فراموش").any { lower.contains(it) } ->
+                listOf("handleMemoryCommand", "showMemoryCenter", "buildMemoryContext")
+            listOf("صفحه", "بینایی", "تصویر", "اسکرین").any { lower.contains(it) } ->
+                listOf("handleScreenReadCommand", "readCurrentScreen", "requestScreenImageAnalysis")
+            listOf("موسیقی", "آهنگ", "پخش").any { lower.contains(it) } ->
+                listOf("isMusicControlRequest", "playRandomLocalMusic", "sendMusicControl")
+            listOf("بیدارباش", "wake", "گوش به زنگ").any { lower.contains(it) } ->
+                listOf("toggleWakeMode", "startWakeServiceNow", "handleWakeDetected")
+            listOf("ارائه دهنده", "هوش آنلاین", "مدل", "provider", "ai").any { lower.contains(it) } ->
+                listOf("askLocal", "askConfiguredOnline", "showProviderRouterSettings")
+            else -> listOf("handleCommand", "showFeatureToggleCenter", "showJarvisSettings")
+        }
+        val lines = original.lines()
+        val hits = lines.indices.filter { index ->
+            hints.any { hint -> lines[index].contains(hint, ignoreCase = true) }
+        }.take(18)
+        val ranges = mutableListOf<IntRange>()
+        hits.forEach { index ->
+            val start = (index - 10).coerceAtLeast(0)
+            val end = (index + 18).coerceAtMost(lines.lastIndex)
+            val previous = ranges.lastOrNull()
+            if (previous != null && start <= previous.last + 2) {
+                ranges[ranges.lastIndex] = previous.first..maxOf(previous.last, end)
+            } else ranges.add(start..end)
+        }
+        if (ranges.isEmpty()) throw IllegalStateException("JARVIS نتوانست بخش مرتبط فایل بزرگ را با اطمینان پیدا کند؛ مسیر یا نام بخش را دقیق‌تر مشخص کن.")
+        var context = ranges.joinToString("\n\n/* ... */\n\n") { range ->
+            lines.subList(range.first, range.last + 1).joinToString("\n")
+        }
+        if (context.length > 12_000) context = context.take(12_000)
+        val prompt = """
+You are JARVIS Self-Repair, a careful Android/Kotlin maintainer.
+Task: \${task.take(3000)}
+Target file: $path
+Repository: \${repository()}
+Return ONLY JSON:
+{"summary":"Persian explanation","search_text":"an exact unique snippet copied from the supplied source context","replacement_text":"complete replacement for that snippet"}
+Rules:
+- search_text must be copied byte-for-byte from the source context and must occur exactly once in the full file.
+- replacement_text must be a complete Kotlin source fragment replacing only search_text.
+- Do not change package declarations, unrelated functions, signing, secrets, CI, or security controls.
+- If the change cannot be safely made within this context, return empty search_text and replacement_text and explain why.
+Source context:
+<source>
+$context
+</source>
+""".trimIndent()
+        val fence = Char(96).toString().repeat(3)
+        val raw = ai.askOnline(prompt).trim().removePrefix(fence + "json").removePrefix(fence).removeSuffix(fence).trim()
+        val json = try { JSONObject(raw) } catch (_: Exception) {
+            val start = raw.indexOf('{')
+            val end = raw.lastIndexOf('}')
+            require(start >= 0 && end > start) { "خروجی اصلاحیه JSON معتبر نیست." }
+            JSONObject(raw.substring(start, end + 1))
+        }
+        val search = json.optString("search_text")
+        val replacement = json.optString("replacement_text")
+        check(search.isNotBlank() && replacement.isNotBlank()) {
+            json.optString("summary").ifBlank { "مدل نتوانست بخش یکتای امنی برای اصلاح پیدا کند." }
+        }
+        check(search.length <= 6000 && replacement.length <= 12000) { "اندازه قطعه اصلاحی بیش از حد مجاز است." }
+        check(original.indexOf(search) >= 0 && original.indexOf(search) == original.lastIndexOf(search)) {
+            "قطعه انتخاب‌شده در فایل یکتا نیست؛ هیچ تغییری اعمال نشد."
+        }
+        val updated = original.replace(search, replacement)
+        check(updated.length <= 800_000) { "فایل اصلاح‌شده بیش از حد مجاز است." }
+        return ProposedPatch(path, json.optString("summary").take(1000), updated)
+    }
+
+
     /** Uses the configured online AI to draft a complete replacement for one source file. */
     fun proposeRepair(path: String, task: String, ai: JarvisAgentCore, ref: String = baseBranch): ProposedPatch {
         require(task.isNotBlank() && task.length <= 3000) { "شرح مشکل باید بین ۱ تا ۳۰۰۰ نویسه باشد." }
