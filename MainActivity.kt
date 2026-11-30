@@ -476,14 +476,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی", "تنظیم عبارت بیدارباش"),
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
-            "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی")
+            "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
+            "نمایش و جلوه‌های ۸بعدی" to arrayOf("روشن / خاموش کردن داینامیک آیلند شناور")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),
             arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }, { showWakePhraseSettings() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
-            arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() })
+            arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() }),
+            arrayOf<() -> Unit>({ toggleDynamicIsland() })
         )
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -548,6 +550,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setPositiveButton("بستن", null)
             .create()
         dialog.show()
+    }
+
+    private fun toggleDynamicIsland() {
+        val enabled = prefs.getBoolean("dynamic_island_enabled", false)
+        if (enabled) {
+            stopService(Intent(this, DynamicIslandService::class.java))
+            prefs.edit().putBoolean("dynamic_island_enabled", false).apply()
+            reply("نمایشگر شناور JARVIS خاموش شد.")
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this).setTitle("اجازه نمایش روی برنامه‌ها")
+                .setMessage("برای نمایش داینامیک آیلند روی برنامه‌های دیگر، مجوز «نمایش روی سایر برنامه‌ها» را فعال کن. این مجوز فقط برای نمایش نوار شناور JARVIS استفاده می‌شود.")
+                .setPositiveButton("رفتن به تنظیمات") { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName))) }
+                    catch (_: Exception) { openSettings(Settings.ACTION_SETTINGS) }
+                }.setNegativeButton("فعلاً نه", null).show()
+            return
+        }
+        try {
+            val service = Intent(this, DynamicIslandService::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+            prefs.edit().putBoolean("dynamic_island_enabled", true).apply()
+            reply("نمایشگر شناور JARVIS فعال شد.")
+        } catch (e: Exception) {
+            reply("فعال‌سازی نمایشگر شناور ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
+        }
     }
 
     private fun showJarvisDiagnostics(share: Boolean) {
