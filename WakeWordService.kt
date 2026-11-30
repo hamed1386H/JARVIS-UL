@@ -130,6 +130,9 @@ class WakeWordService : Service() {
             return
         }
         if (destroyed || !running.compareAndSet(false, true)) return
+        if (wakeLock?.isHeld != true) {
+            try { wakeLock?.acquire(10L * 60L * 60L * 1000L) } catch (_: Exception) { }
+        }
         worker = Thread({
             localWakeLoop()
         }, "Jarvis-Local-Wake").also { it.start() }
@@ -207,6 +210,7 @@ class WakeWordService : Service() {
                 ) + listOf(customPhrase).filter { it.length in 3..32 }
                 if (wakePhrases.any { heard.contains(it) }) {
                     running.set(false)
+                    try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
                     updateNotification("جارویس بیدار شد؛ برای فرمان دادن اعلان را لمس کن", wakeDetected = true)
                     sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
                     break
