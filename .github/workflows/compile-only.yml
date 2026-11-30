@@ -86,6 +86,18 @@ jobs:
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
+      - name: Align Kotlin bytecode target with Android Java target
+        run: |
+          cat > "$RUNNER_TEMP/jvm-target.init.gradle" <<'EOF'
+          allprojects {
+            tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach {
+              if (hasProperty("kotlinOptions")) {
+                kotlinOptions.jvmTarget = "1.8"
+              }
+            }
+          }
+          EOF
+
       - name: Compile Kotlin sources only (does not package an APK)
         working-directory: jarvis-source
-        run: gradle --no-daemon --max-workers=2 --stacktrace compileDebugKotlin
+        run: gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm-target.init.gradle" compileDebugKotlin
