@@ -1992,7 +1992,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun parseCallRequest(raw: String): String? {
         val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
-        val match = Regex("""(?:به|با)\\s+(.+?)\\s+(?:زنگ\\s*بزن|تماس\\s*بگیر|تلفن\\s*بزن)""").find(q) ?: return null
+        val match = Regex("""(?:به|با)\s+(.+?)\s+(?:زنگ\s*بزن|تماس\s*بگیر|تلفن\s*بزن)""").find(q) ?: return null
         return match.groupValues[1].trim().takeIf { it.isNotBlank() }
     }
 
@@ -2062,7 +2062,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (!prefs.getBoolean("auto_sms_enabled", false)) { reply("برای اجرای این فرمان، ارسال خودکار پیامک باید روشن باشد."); return true }
         val city = prefs.getString("weather_city", "").orEmpty().trim()
         if (city.isBlank()) { reply("ابتدا شهر پیش‌بینی هوا را در تنظیمات مشخص کن."); return true }
-        val match = Regex("""(?:اگر|اگه).*?فردا.*?(?:بارون|باران|بارندگی).*?(?:به|برای)\\s+(.+?)\\s+(?:پیام\\s*بده|پیامک\\s*بده).*?(?:بنویس|متن(?:ش)?|بگو)\\s*[:：،,-]*\\s*(.+)$""").find(q)
+        val match = Regex("""(?:اگر|اگه).*?فردا.*?(?:بارون|باران|بارندگی).*?(?:به|برای)\s+(.+?)\s+(?:پیام\s*بده|پیامک\s*بده).*?(?:بنویس|متن(?:ش)?|بگو)\s*[:：،,-]*\s*(.+)$""").find(q)
         if (match == null) { reply("فرمان را کامل بگو؛ مثال: اگر فردا باران می‌آید به یعقوب پیام بده بنویس نمیام سر کار."); return true }
         val recipient = match.groupValues[1].trim()
         val body = match.groupValues[2].trim()
