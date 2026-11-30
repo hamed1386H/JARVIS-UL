@@ -1,0 +1,91 @@
+name: JARVIS compile-only verification
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'JARVIS_v1.3_LocalAI_GitHub.zip'
+      - 'AndroidManifest.xml'
+      - 'MainActivity.kt'
+      - 'IncomingSmsReceiver.kt'
+      - 'LocalAiEngine.kt'
+      - 'JarvisAgentCore.kt'
+      - 'JarvisOrbView.kt'
+      - 'WhisperEngine.kt'
+      - 'jarvis_whisper.cpp'
+      - 'jarvis_llama.cpp'
+      - 'GitHubIntegration.kt'
+      - 'WakeWordService.kt'
+      - 'MusicPlaybackService.kt'
+      - 'CMakeLists.txt'
+      - 'launcher-res/**'
+      - '.github/workflows/compile-only.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract app source archive
+        run: |
+          test -s JARVIS_v1.3_LocalAI_GitHub.zip
+          mkdir -p jarvis-source
+          unzip -q JARVIS_v1.3_LocalAI_GitHub.zip -d jarvis-source
+
+      - name: Overlay current JARVIS sources
+        run: |
+          install -D MainActivity.kt jarvis-source/app/src/main/java/com/chtai/assistant/MainActivity.kt
+          install -D IncomingSmsReceiver.kt jarvis-source/app/src/main/java/com/chtai/assistant/IncomingSmsReceiver.kt
+          install -D LocalAiEngine.kt jarvis-source/app/src/main/java/com/chtai/assistant/LocalAiEngine.kt
+          install -D JarvisAgentCore.kt jarvis-source/app/src/main/java/com/chtai/assistant/JarvisAgentCore.kt
+          install -D GitHubIntegration.kt jarvis-source/app/src/main/java/com/chtai/assistant/GitHubIntegration.kt
+          install -D WakeWordService.kt jarvis-source/app/src/main/java/com/chtai/assistant/WakeWordService.kt
+          install -D MusicPlaybackService.kt jarvis-source/app/src/main/java/com/chtai/assistant/MusicPlaybackService.kt
+          install -D JarvisOrbView.kt jarvis-source/app/src/main/java/com/chtai/assistant/JarvisOrbView.kt
+          install -D WhisperEngine.kt jarvis-source/app/src/main/java/com/chtai/assistant/WhisperEngine.kt
+          install -D jarvis_llama.cpp jarvis-source/app/src/main/cpp/jarvis_llama.cpp
+          install -D jarvis_whisper.cpp jarvis-source/app/src/main/cpp/jarvis_whisper.cpp
+          install -D CMakeLists.txt jarvis-source/app/src/main/cpp/CMakeLists.txt
+          cp -R launcher-res/. jarvis-source/app/src/main/res/
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          source = Path("AndroidManifest.xml")
+          ET.parse(source)
+          target = Path("jarvis-source/app/src/main/AndroidManifest.xml")
+          target.parent.mkdir(parents=True, exist_ok=True)
+          target.write_text(source.read_text())
+          PY
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Configure Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          echo "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platform-tools" >> "$GITHUB_PATH"
+
+      - name: Install Android compile dependencies
+        run: |
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
+          sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
+
+      - name: Compile Kotlin sources only (does not package an APK)
+        working-directory: jarvis-source
+        run: gradle --no-daemon --max-workers=2 --stacktrace compileDebugKotlin
