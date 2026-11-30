@@ -252,7 +252,8 @@ class DynamicIslandSettingsActivity : Activity() {
                 DynamicIslandService.KEY_SHOW_AI,
                 DynamicIslandService.KEY_SHOW_MUSIC,
                 DynamicIslandService.KEY_SHOW_DOWNLOADS,
-                DynamicIslandService.KEY_DRAG -> true
+                DynamicIslandService.KEY_DRAG,
+                DynamicIslandService.KEY_ANIMATION -> true
                 else -> false
             })
             button.text = if (enabled) "ON" else "OFF"
