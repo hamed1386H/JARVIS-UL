@@ -2954,6 +2954,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
+        val priority = EditText(this).apply {
+            hint = "ترتیب اولویت (شناسه‌ها با کاما)"
+            setText(providerRouter.priority().joinToString(","))
+            setSingleLine(false)
+        }
         val help = TextView(this).apply {
             text = "کلیدها با Android Keystore رمزنگاری می‌شوند. فقط سرویس‌هایی که خودت فعال و پیکربندی کنی فراخوانی می‌شوند. ترتیب فهرست، اولویت تلاش است؛ حداکثر پنج سرویس امتحان می‌شوند."
             textSize = 12f
@@ -2975,6 +2980,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         panel.addView(help); panel.addView(spinner); panel.addView(enabled)
         panel.addView(endpoint); panel.addView(model); panel.addView(key)
+        panel.addView(TextView(this).apply {
+            text = "شناسه‌های اولویت: openai, claude, gemini, groq, deepseek, mistral, openrouter, together, cohere, github_copilot, opencode_go, ollama, custom"
+            textSize = 10f; setTextColor(Color.LTGRAY)
+        })
+        panel.addView(priority)
         AlertDialog.Builder(this).setTitle("مسیریاب ۱۳ ارائه‌دهنده AI")
             .setView(panel)
             .setPositiveButton("ذخیره") { _, _ ->
@@ -2983,6 +2993,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val existingKey = providerRouter.apiKey(p.id)
                     providerRouter.configure(p.id, enabled.isChecked, endpoint.text.toString(),
                         model.text.toString(), key.text.toString().ifBlank { existingKey })
+                    val order = priority.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }
+                    providerRouter.setPriority(order)
                     if (providerRouter.configuredCount() > 0) featureToggleStore.setEnabled(FeatureToggleStore.Feature.ONLINE_AI, true)
                     reply("تنظیمات " + p.title + " ذخیره شد. ارائه‌دهندگان فعال: " + providerRouter.configuredCount())
                 } catch (e: Exception) {
