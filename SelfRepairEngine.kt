@@ -165,9 +165,9 @@ class SelfRepairEngine(context: Context) {
         if (context.length > 12_000) context = context.take(12_000)
         val prompt = """
 You are JARVIS Self-Repair, a careful Android/Kotlin maintainer.
-Task: \${task.take(3000)}
+Task: ${task.take(3000)}
 Target file: $path
-Repository: \${repository()}
+Repository: ${repository()}
 Return ONLY JSON:
 {"summary":"Persian explanation","search_text":"an exact unique snippet copied from the supplied source context","replacement_text":"complete replacement for that snippet"}
 Rules:
