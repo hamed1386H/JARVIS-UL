@@ -672,14 +672,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             featureToggleStore.isEnabled(FeatureToggleStore.Feature.SCREEN_VISION) &&
                 JarvisScreenVisionService.isEnabled(this)
         }, {
+            val featureEnabled = featureToggleStore.isEnabled(FeatureToggleStore.Feature.SCREEN_VISION)
             val serviceEnabled = JarvisScreenVisionService.isEnabled(this)
-            if (!serviceEnabled) {
-                featureToggleStore.setEnabled(FeatureToggleStore.Feature.SCREEN_VISION, true)
-                try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                catch (_: Exception) { reply("تنظیمات دسترس‌پذیری باز نشد.") }
+            if (featureEnabled) {
+                featureToggleStore.setEnabled(FeatureToggleStore.Feature.SCREEN_VISION, false)
             } else {
-                featureToggleStore.setEnabled(FeatureToggleStore.Feature.SCREEN_VISION,
-                    !featureToggleStore.isEnabled(FeatureToggleStore.Feature.SCREEN_VISION))
+                featureToggleStore.setEnabled(FeatureToggleStore.Feature.SCREEN_VISION, true)
+                if (!serviceEnabled) {
+                    reply("برای فعال‌شدن واقعی بینایی صفحه، دسترسی Accessibility را در صفحه بعد برای JARVIS روشن کن.")
+                    try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    catch (_: Exception) { reply("تنظیمات دسترس‌پذیری باز نشد.") }
+                }
             }
         })
         addToggle("مدل آفلاین LiteRT-LM", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) && liteRtLm.isLoaded() }, {
