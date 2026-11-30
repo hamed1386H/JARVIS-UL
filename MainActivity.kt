@@ -1061,14 +1061,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     "Automated repair proposal based on JARVIS 1.8.4.\\n\\n${patch.summary}\\n\\nThis PR remains unmerged pending review."
                 )
                 runOnUiThread {
-                    if (!isFinishing) addSelfRepairChatStage("اصلاحیه ثبت شد.\\nشاخه: $repairBranch\\nدرخواست بررسی: $prUrl\\nدر حال آغاز ساخت APK…")
-                }
-                selfRepair.startBuild(repairBranch)
-                runOnUiThread {
-                    if (!isFinishing) {
-                        beginSelfBuildUpdateWatch()
-                        addSelfRepairChatStage("ساخت APK نسخه 1.8.4 برای شاخه $repairBranch به GitHub Actions سپرده شد. JARVIS هر ۶۰ ثانیه انتشار نسخه جدید را بررسی می‌کند و پس از موفقیت، APK را خودکار دانلود خواهد کرد.")
-                    }
+                    if (!isFinishing) addSelfRepairChatStage(
+                        "اصلاحیه فقط روی شاخه تعمیر ثبت شد.\\nشاخه: $repairBranch\\nدرخواست بررسی: $prUrl\\nهیچ APK ساخته یا منتشر نشد؛ ساخت تا تکمیل همه قابلیت‌ها و تأیید جداگانه کاربر قفل است."
+                    )
                 }
             } catch (e: Exception) {
                 runOnUiThread {
