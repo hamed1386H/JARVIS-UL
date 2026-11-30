@@ -635,6 +635,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 wakeMode = false
                 wakePromptPending = false
                 wakeCommandInProgress = false
+                pendingWakeMicPermission = false
+                pendingLiveMicPermission = false
                 prefs.edit().putBoolean("wake_mode_enabled", false).apply()
                 cancelLiveRestart()
                 setLiveAudioCommunicationMode(false)
@@ -2098,6 +2100,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             prefs.edit().putBoolean("wake_mode_enabled", false).apply()
             stopService(Intent(this, WakeWordService::class.java))
             reply("گوش‌به‌زنگ خاموش شد")
+            return
+        }
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT)) {
+            reply("ورودی صوتی خاموش است؛ ابتدا آن را در مرکز کنترل روشن کن.")
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
