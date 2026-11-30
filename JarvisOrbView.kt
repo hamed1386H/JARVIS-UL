@@ -19,6 +19,7 @@ class JarvisOrbView(context: Context) : View(context) {
     private var mode = Mode.IDLE
     private var audioLevel = 0f
     private var mouthPhase = 0f
+    private var depthPhase = 0f
     private var animator: ValueAnimator? = null
 
     fun setAudioLevel(level: Float) {
@@ -42,6 +43,7 @@ class JarvisOrbView(context: Context) : View(context) {
             addUpdateListener {
                 phase = it.animatedValue as Float
                 mouthPhase = (mouthPhase + 0.18f) % 1f
+                depthPhase = (depthPhase + 0.035f) % 1f
                 invalidate()
             }
             start()
@@ -80,6 +82,36 @@ class JarvisOrbView(context: Context) : View(context) {
         }
         val glow = 0.82f + 0.18f * sin(phase * Math.PI * 2).toFloat()
         val energy = if (mode == Mode.SPEAKING || mode == Mode.LISTENING) audioLevel else 0.08f
+
+        // Layered 8D depth field: soft volumetric rings and a rotating holographic reticle.
+        val depthPulse = 0.5f + 0.5f * sin(depthPhase * Math.PI * 2).toFloat()
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 1.1f
+        paint.color = Color.argb((38 + 32 * depthPulse).toInt(), 85, 205, 255)
+        canvas.drawCircle(180f, 205f, 164f + 5f * depthPulse, paint)
+        paint.strokeWidth = 0.8f
+        paint.color = Color.argb(42, 190, 130, 255)
+        canvas.drawCircle(180f, 205f, 145f - 3f * depthPulse, paint)
+        canvas.save()
+        canvas.rotate(phase * 360f, 180f, 205f)
+        paint.strokeWidth = 2.2f
+        paint.color = Color.argb(145, 75, 220, 255)
+        canvas.drawArc(RectF(20f, 45f, 340f, 365f), 18f, 34f, false, paint)
+        paint.color = Color.argb(125, 185, 125, 255)
+        canvas.drawArc(RectF(20f, 45f, 340f, 365f), 198f, 27f, false, paint)
+        paint.strokeWidth = 1f
+        for (tick in 0 until 48) {
+            val angle = tick * Math.PI / 24.0
+            val inner = if (tick % 4 == 0) 151f else 156f
+            val outer = 162f
+            val x1 = 180f + cos(angle).toFloat() * inner
+            val y1 = 205f + sin(angle).toFloat() * inner * 0.72f
+            val x2 = 180f + cos(angle).toFloat() * outer
+            val y2 = 205f + sin(angle).toFloat() * outer * 0.72f
+            paint.color = Color.argb(if (tick % 4 == 0) 125 else 55, 105, 195, 255)
+            canvas.drawLine(x1, y1, x2, y2, paint)
+        }
+        canvas.restore()
 
         // Atmospheric halo and delicate orbital arcs.
         paint.style = Paint.Style.FILL
