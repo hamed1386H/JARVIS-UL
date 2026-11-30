@@ -1665,18 +1665,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun startWhisperFallback() {
         if (voiceCaptureActive.get()) return
         if (!WhisperEngine.isAvailable()) {
+            updateIslandMicStatus("موتور آفلاین گفتار در دسترس نیست", false)
             reply("سرویس گفتار اندروید در دسترس نیست و موتور آفلاین Whisper هم فعال نیست.")
             return
         }
         if (!whisper.isLoaded()) {
             if (whisperLoadActive.get()) {
+                updateIslandMicStatus("مدل آفلاین در حال بارگذاری است", false)
                 status.text = "مدل آفلاین فارسی هنوز در حال بارگذاری است…"
                 return
             }
             if (whisperModelFile.isFile && whisperModelFile.length() > 15000000L) {
+                updateIslandMicStatus("در حال آماده‌سازی مدل گفتار", false)
                 loadWhisperModel(whisperModelFile)
                 return
             }
+            updateIslandMicStatus("مدل گفتار برای دانلود آماده است", false)
             promptWhisperModelDownload()
             return
         }
@@ -1814,6 +1818,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         } catch (e: Exception) {
             voiceCaptureActive.set(false)
+            updateIslandMicStatus("شروع ضبط صدا ناموفق بود", false)
             status.text = "شروع میکروفون ممکن نشد؛ دوباره تلاش کن."
             reply("شروع ضبط صدا ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
         }
