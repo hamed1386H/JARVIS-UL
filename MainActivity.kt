@@ -473,14 +473,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showJarvisSettings() {
         val groups = arrayOf(
             "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین", "اتصال GitHub"),
-            "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
+            "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی", "تنظیم عبارت بیدارباش"),
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),
-            arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
+            arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }, { showWakePhraseSettings() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
             arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() })
@@ -1535,6 +1535,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun isWakeServiceRunning(): Boolean {
         val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
         return manager.getRunningServices(Int.MAX_VALUE).any { it.service.className == WakeWordService::class.java.name }
+    }
+
+    private fun showWakePhraseSettings() {
+        val current = prefs.getString("wake_phrase", "جارویس").orEmpty()
+        val field = EditText(this).apply {
+            setText(current)
+            hint = "مثلاً جارویس یا دستیار"
+            textSize = 16f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("عبارت اختصاصی بیدارباش")
+            .setMessage("عبارت پیش‌فرض «جارویس» و عبارت جایگزین «بیدار شو» همیشه فعال می‌مانند. عبارت دلخواهت هم به آن‌ها اضافه می‌شود. برای استفاده، سرویس گوش‌به‌زنگ را یک‌بار خاموش و دوباره روشن کن.")
+            .setView(field)
+            .setPositiveButton("ذخیره") { _, _ ->
+                val phrase = field.text.toString().trim()
+                if (phrase.length < 2) {
+                    reply("عبارت بیدارباش باید حداقل دو نویسه داشته باشد.")
+                } else {
+                    prefs.edit().putString("wake_phrase", phrase).apply()
+                    reply("عبارت بیدارباش ذخیره شد. برای اعمال آن، گوش‌به‌زنگ را خاموش و دوباره روشن کن.")
+                }
+            }
+            .setNegativeButton("لغو", null)
+            .show()
     }
 
     private fun showTtsEnginePicker() {
