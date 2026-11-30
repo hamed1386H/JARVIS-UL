@@ -124,6 +124,11 @@ class WakeWordService : Service() {
     }
 
     private fun startWorkerIfNeeded() {
+        if (!FeatureToggleStore(this).isEnabled(FeatureToggleStore.Feature.VOICE_INPUT)) {
+            running.set(false)
+            stopSelf()
+            return
+        }
         if (destroyed || !running.compareAndSet(false, true)) return
         worker = Thread({
             localWakeLoop()
@@ -169,7 +174,9 @@ class WakeWordService : Service() {
             updateNotification("گوش‌به‌زنگ آفلاین فعال است؛ بگو جارویس")
             val chunk = ShortArray(rate * 2)
 
-            while (running.get() && !Thread.currentThread().isInterrupted) {
+            while (running.get() &&
+                FeatureToggleStore(this).isEnabled(FeatureToggleStore.Feature.VOICE_INPUT) &&
+                !Thread.currentThread().isInterrupted) {
                 if (wakeLock?.isHeld != true) {
                     try { wakeLock?.acquire(10L * 60L * 60L * 1000L) } catch (_: Exception) { }
                 }
