@@ -2092,7 +2092,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val layer = when {
                 normalized.contains("حساس") -> FeatureToggleStore.Feature.MEMORY_SENSITIVE
                 normalized.contains("عادت") || normalized.contains("همیشه") -> FeatureToggleStore.Feature.MEMORY_HABITS
-                normalized.contains("امروز") || normalized.contains("دیروز") || normalized.contains("اتفاق") -> FeatureToggleStore.Feature.MEMORY_LONG_TERM
+                normalized.contains("فقط برای این گفتگو") || normalized.contains("فعلا یادت") -> FeatureToggleStore.Feature.MEMORY_WORKING
                 else -> FeatureToggleStore.Feature.MEMORY_LONG_TERM
             }
             if (!featureToggleStore.isEnabled(layer)) {
@@ -2103,7 +2103,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val memoryLayer = when (layer) {
                     FeatureToggleStore.Feature.MEMORY_SENSITIVE -> JarvisMemoryStore.Layer.SENSITIVE
                     FeatureToggleStore.Feature.MEMORY_HABITS -> JarvisMemoryStore.Layer.HABITS
-                    else -> JarvisMemoryStore.Layer.SEMANTIC
+                    FeatureToggleStore.Feature.MEMORY_WORKING -> JarvisMemoryStore.Layer.WORKING
+                    else -> if (normalized.contains("امروز") || normalized.contains("دیروز") || normalized.contains("اتفاق"))
+                        JarvisMemoryStore.Layer.EPISODIC else JarvisMemoryStore.Layer.SEMANTIC
                 }
                 memoryStore.remember(content, memoryLayer)
                 reply(if (memoryLayer == JarvisMemoryStore.Layer.SENSITIVE)
@@ -2870,6 +2872,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setNegativeButton("بستن", null).show()
     }
 
+    private fun buildMemoryContext(): String {
+        val allowed = mutableSetOf<JarvisMemoryStore.Layer>()
+        if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_LONG_TERM)) {
+            allowed.add(JarvisMemoryStore.Layer.SEMANTIC)
+            allowed.add(JarvisMemoryStore.Layer.EPISODIC)
+        }
+        if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_HABITS)) {
+            allowed.add(JarvisMemoryStore.Layer.HABITS)
+        }
+        return memoryStore.recall("", 20)
+            .filter { it.layer in allowed && it.layer != JarvisMemoryStore.Layer.SENSITIVE }
+            .joinToString("\\n") { "- ${it.text.take(500)}" }
+            .take(5000)
+    }
+
     private fun askLocal(prompt: String) {
         val onlineConfigured = agentCore.isOnlineConfigured()
         val localEnabled = prefs.getBoolean("local_ai_enabled", true)
@@ -2881,7 +2898,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setJarvisMode(JarvisOrbView.Mode.THINKING)
         executor.execute {
             try {
+                val memoryContext = buildMemoryContext()
                 val historyText = buildString {
+                    if (memoryContext.isNotBlank()) append("حافظه مرتبط JARVIS (اطلاعات حساس در این بخش نیست):\\n").append(memoryContext).append("\\n")
                     val first = (conversation.length() - 8).coerceAtLeast(0)
                     for (i in first until conversation.length()) {
                         val item = conversation.optJSONObject(i) ?: continue
