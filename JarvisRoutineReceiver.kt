@@ -7,6 +7,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 
 /** Posts a reminder; the user must confirm before JARVIS executes its command. */
@@ -46,5 +48,16 @@ class JarvisRoutineReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .build()
         manager.notify(routine.id.hashCode(), notification)
+        val islandPrefs = context.getSharedPreferences(DynamicIslandService.PREFS, Context.MODE_PRIVATE)
+        if (islandPrefs.getBoolean(DynamicIslandService.KEY_ENABLED, false) && Settings.canDrawOverlays(context)) {
+            try {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, DynamicIslandService::class.java)
+                        .setAction(DynamicIslandService.ACTION_UPDATE)
+                        .putExtra(DynamicIslandService.EXTRA_MESSAGE, "یادآور روزانه آماده تأیید است")
+                )
+            } catch (_: Exception) { }
+        }
     }
 }
