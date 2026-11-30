@@ -36,6 +36,7 @@ class JarvisScreenVisionService : AccessibilityService() {
     }
 
     private fun captureCurrentWindow() {
+        if (!FeatureToggleStore(this).isEnabled(FeatureToggleStore.Feature.SCREEN_VISION)) return
         val root = rootInActiveWindow ?: return
         try {
             val lines = mutableListOf<String>()
