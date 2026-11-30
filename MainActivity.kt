@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.provider.ContactsContract
+import android.telephony.SmsManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.RecognitionListener
@@ -79,6 +80,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Volatile private var lastTtsAudioPeak: Float = 0f
     private var wakeMode = false
     private val executor = Executors.newSingleThreadExecutor()
+    private val automationExecutor = Executors.newSingleThreadExecutor()
     // Keep continuous microphone capture/transcription off the AI/model worker queue.
     private val voiceExecutor = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("cht_ai", Context.MODE_PRIVATE) }
@@ -98,8 +100,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val requestDownloadFolder = 108
     private val requestSmsContacts = 109
     private val requestMusicPermission = 110
+    private val requestSmsSendPermission = 111
     private var pendingSmsRecipient = ""
     private var pendingSmsBody = ""
+    private var autoSmsToggleButton: Button? = null
+    private var autoReplyToggleButton: Button? = null
+    private var directCallToggleButton: Button? = null
+    private var conditionalToggleButton: Button? = null
+    private var pendingCallRecipient = ""
+    private val requestAutoReplyPermissions = 112
+    private val requestCallPermission = 113
+    private val requestCallContacts = 114
     private val PREF_DOWNLOAD_TREE = "jarvis_download_tree_uri"
     private val whisperModelFile by lazy { java.io.File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir, WHISPER_MODEL_FILENAME) }
     @Volatile private var activityVisible = false
@@ -423,18 +434,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showJarvisSettings() {
         val groups = arrayOf(
-            "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین", "اتصال GitHub"),
+            "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "تنظیم موتور هوش آنلاین", "اتصال GitHub"),
             "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
-            "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
-            "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی")
+            "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
+            "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
+            "هوش اجرایی و ارتباطات" to arrayOf("تنظیم شهر پیش‌بینی هوا", "محدودیت مکالمه خودکار در اندروید")
         )
         val actions = arrayOf(
-            arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),
+            arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),
             arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
-            arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
-            arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() })
+            arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { clearConversation() }, { showAboutJarvis() }),
+            arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() }),
+            arrayOf<() -> Unit>({ showWeatherCitySettings() }, { showCallCapabilityInfo() })
         )
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -445,6 +458,64 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(8))
         }
+        val toggleCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glass(Color.rgb(13, 11, 31), Color.rgb(77, 65, 139), 20)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        toggleCard.addView(TextView(this).apply {
+            text = "کلیدهای روشن / خاموش"
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.rgb(190, 174, 255))
+            setPadding(dp(5), dp(2), dp(5), dp(8))
+        })
+        fun addFeatureToggle(label: String, isEnabled: () -> Boolean, toggle: () -> Unit) {
+            val control = Button(this)
+            fun refresh() {
+                val active = isEnabled()
+                control.text = "$label   •   " + if (active) "ON" else "OFF"
+                control.background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                    if (active) intArrayOf(Color.rgb(18, 125, 74), Color.rgb(20, 92, 63))
+                    else intArrayOf(Color.rgb(164, 43, 53), Color.rgb(111, 32, 49))
+                ).apply {
+                    cornerRadius = dp(13).toFloat()
+                    setStroke(dp(1), if (active) Color.rgb(75, 210, 135) else Color.rgb(235, 105, 115))
+                }
+            }
+            control.apply {
+                textSize = 13f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                minHeight = dp(44)
+                minimumHeight = dp(44)
+                stateListAnimator = null
+                setOnClickListener {
+                    toggle()
+                    refresh()
+                }
+            }
+            refresh()
+            when (label) {
+                "ارسال خودکار پیامک" -> autoSmsToggleButton = control
+                "پاسخ خودکار پیامک دریافتی" -> autoReplyToggleButton = control
+                "تماس مستقیم با مخاطب" -> directCallToggleButton = control
+                "فرمان‌های شرطی هواشناسی" -> conditionalToggleButton = control
+            }
+            toggleCard.addView(control, LinearLayout.LayoutParams(-1, dp(44)).apply {
+                topMargin = dp(3)
+                bottomMargin = dp(3)
+            })
+        }
+        addFeatureToggle("هوش مصنوعی محلی", { prefs.getBoolean("local_ai_enabled", true) }, { toggleLocalAi() })
+        addFeatureToggle("گفتگوی زنده", { liveModeActive }, { toggleLiveMode() })
+        addFeatureToggle("گوش‌به‌زنگ", { prefs.getBoolean("wake_mode_enabled", false) }, { toggleWakeMode() })
+        addFeatureToggle("ارسال خودکار پیامک", { prefs.getBoolean("auto_sms_enabled", false) }, { toggleAutoSms() })
+        addFeatureToggle("پاسخ خودکار پیامک دریافتی", { prefs.getBoolean("auto_reply_enabled", false) }, { toggleAutoReply() })
+        addFeatureToggle("تماس مستقیم با مخاطب", { prefs.getBoolean("call_direct_enabled", false) }, { toggleDirectCall() })
+        addFeatureToggle("فرمان‌های شرطی هواشناسی", { prefs.getBoolean("conditional_commands_enabled", false) }, { toggleConditionalCommands() })
+        panel.addView(toggleCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         lateinit var dialog: AlertDialog
         for (g in groups.indices) {
             val heading = TextView(this).apply {
@@ -589,6 +660,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             child == null || child.height - (chatScroll.scrollY + chatScroll.height) <= dp(48)
         } else true
         log.append("\n\n$who: $message")
+        if (log.length() > 24000) log.text = log.text.toString().takeLast(16000)
         // Keep the newest message in view unless the user is deliberately reading older messages.
         if (::chatScroll.isInitialized && wasNearBottom) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
@@ -771,6 +843,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onResume()
         activityVisible = true
         updatePermissionStatus()
+        refreshAutoSmsToggle()
         scanGrantedDownloadFolder()
         if (!wakeReceiverRegistered) {
             ContextCompat.registerReceiver(this, wakeDetectedReceiver,
@@ -1752,6 +1825,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             retryTtsInitialization()
             return
         }
+        if (handleConditionalWeatherSms(raw)) return
+        val callRequest = parseCallRequest(raw)
+        if (callRequest != null) { beginCallFlow(callRequest); return }
         val smsRequest = parseSmsRequest(raw)
         if (smsRequest != null) { beginSmsFlow(smsRequest.first, smsRequest.second); return }
         if (q.contains("پیام بده") || q.contains("پیامک بده") || q.contains("اس ام اس بده")) {
@@ -1804,7 +1880,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
 
-    // SMS is deliberately handed to the system messaging app; JARVIS never sends silently.
+    // SMS sending is available only when the user explicitly enables the feature and grants Android permission.
     private fun parseSmsRequest(raw: String): Pair<String, String>? {
         val q = normalize(raw).replace(Regex("[،,؛;]+"), " ").replace(Regex("\\s+"), " ").trim()
         val recipientMatch = Regex("""به\s+(.+?)\s+(?:پیام\s*بده|پیامک\s*بده|اس\s*ام\s*اس\s*بده)""").find(q)
@@ -1819,13 +1895,227 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return Pair(recipient, body)
     }
 
+    private fun refreshAutoSmsToggle() {
+        val control = autoSmsToggleButton ?: return
+        val active = prefs.getBoolean("auto_sms_enabled", false) &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+        refreshFeatureToggle(control, "ارسال خودکار پیامک", active)
+    }
+
+    private fun refreshFeatureToggle(control: Button?, label: String, active: Boolean) {
+        if (control == null) return
+        control.text = "$label   •   " + if (active) "ON" else "OFF"
+        control.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            if (active) intArrayOf(Color.rgb(18, 125, 74), Color.rgb(20, 92, 63))
+            else intArrayOf(Color.rgb(164, 43, 53), Color.rgb(111, 32, 49))
+        ).apply {
+            cornerRadius = dp(13).toFloat()
+            setStroke(dp(1), if (active) Color.rgb(75, 210, 135) else Color.rgb(235, 105, 115))
+        }
+    }
+
+    private fun toggleAutoReply() {
+        if (prefs.getBoolean("auto_reply_enabled", false)) {
+            prefs.edit().putBoolean("auto_reply_enabled", false).apply()
+            reply("پاسخ خودکار پیامک دریافتی خاموش شد.")
+            return
+        }
+        if (!prefs.getBoolean("auto_sms_enabled", false)) {
+            reply("ابتدا ارسال خودکار پیامک را روشن کن.")
+            return
+        }
+        val required = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS)
+        val missing = required.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) {
+            prefs.edit().putBoolean("auto_reply_enabled", true).apply()
+            reply(if (agentCore.isOnlineConfigured()) "پاسخ خودکار پیامک روشن شد." else "پاسخ خودکار روشن شد؛ برای ساخت پاسخ هوشمند، اتصال هوش آنلاین را هم تنظیم کن.")
+        } else ActivityCompat.requestPermissions(this, missing.toTypedArray(), requestAutoReplyPermissions)
+    }
+
+    private fun toggleDirectCall() {
+        if (prefs.getBoolean("call_direct_enabled", false)) {
+            prefs.edit().putBoolean("call_direct_enabled", false).apply()
+            reply("تماس مستقیم خاموش شد.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("call_direct_enabled", true).apply()
+            reply("تماس مستقیم روشن شد.")
+        } else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CALL_PHONE), requestCallPermission)
+    }
+
+    private fun toggleConditionalCommands() {
+        val enabled = !prefs.getBoolean("conditional_commands_enabled", false)
+        prefs.edit().putBoolean("conditional_commands_enabled", enabled).apply()
+        reply(if (enabled) "فرمان‌های شرطی روشن شد. شهر هواشناسی را در تنظیمات مشخص کن." else "فرمان‌های شرطی خاموش شد.")
+    }
+
+    private fun toggleAutoSms() {
+        val enabled = prefs.getBoolean("auto_sms_enabled", false)
+        if (enabled) {
+            prefs.edit().putBoolean("auto_sms_enabled", false).putBoolean("auto_reply_enabled", false).apply()
+            refreshFeatureToggle(autoReplyToggleButton, "پاسخ خودکار پیامک دریافتی", false)
+            reply("ارسال خودکار پیامک و پاسخ خودکار خاموش شد.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("auto_sms_enabled", true).apply()
+            reply("ارسال خودکار پیامک روشن شد.")
+            return
+        }
+        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), requestSmsSendPermission)
+    }
+
+    private fun showWeatherCitySettings() {
+        val field = EditText(this).apply {
+            setText(prefs.getString("weather_city", "").orEmpty())
+            hint = "مثلاً ورای یا لامرد"
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this).setTitle("شهر پیش‌بینی هوا")
+            .setMessage("نام شهر را وارد کن تا فرمان‌های شرطی، پیش‌بینی فردا را از سرویس Open-Meteo بررسی کنند.")
+            .setView(field)
+            .setPositiveButton("ذخیره") { _, _ ->
+                val city = field.text.toString().trim()
+                if (city.length >= 2) {
+                    prefs.edit().putString("weather_city", city).apply()
+                    reply("شهر هواشناسی روی $city تنظیم شد.")
+                } else reply("نام شهر معتبر نیست.")
+            }.setNegativeButton("لغو", null).show()
+    }
+
+    private fun showCallCapabilityInfo() {
+        AlertDialog.Builder(this).setTitle("محدودیت تماس در اندروید")
+            .setMessage("JARVIS می‌تواند با مجوز تو شماره مخاطب را پیدا کند و تماس را آغاز کند. اندروید ۱۵ به برنامه‌های عادی اجازه تزریق مطمئن صدای TTS به مسیر مکالمه تلفنی یا شنیدن آزادانه صدای طرف مقابل را نمی‌دهد؛ بنابراین گفت‌وگوی دوطرفه خودکار تضمین‌پذیر نیست.")
+            .setPositiveButton("متوجه شدم", null).show()
+    }
+
+    private fun parseCallRequest(raw: String): String? {
+        val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
+        val match = Regex("""(?:به|با)\s+(.+?)\s+(?:زنگ\s*بزن|تماس\s*بگیر|تلفن\s*بزن)""").find(q) ?: return null
+        return match.groupValues[1].trim().takeIf { it.isNotBlank() }
+    }
+
+    private fun beginCallFlow(recipient: String) {
+        if (!prefs.getBoolean("call_direct_enabled", false)) {
+            reply("تماس مستقیم خاموش است؛ ابتدا آن را در تنظیمات روشن کن.")
+            return
+        }
+        pendingCallRecipient = recipient
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), requestCallContacts)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CALL_PHONE), requestCallPermission)
+            return
+        }
+        performContactCall(recipient)
+    }
+
+    private fun performContactCall(recipient: String) {
+        if (recipient.isBlank()) return
+        data class Match(val name: String, val number: String, val score: Int)
+        val target = normalize(recipient).replace(Regex("\\s+"), "")
+        val matches = mutableListOf<Match>()
+        try {
+            val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { cursor ->
+                val nameCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameCol).orEmpty()
+                    val number = cursor.getString(numberCol).orEmpty()
+                    val normalized = normalize(name).replace(Regex("\\s+"), "")
+                    val score = when { normalized == target -> 100; normalized.startsWith(target) || target.startsWith(normalized) -> 80; normalized.contains(target) -> 60; else -> 0 }
+                    if (score > 0 && number.isNotBlank()) matches.add(Match(name, number, score))
+                }
+            }
+        } catch (e: Exception) { reply("خواندن مخاطب ممکن نشد: ${e.message ?: "خطای دسترسی"}"); return }
+        val best = matches.sortedByDescending { it.score }.distinctBy { it.number }
+        if (best.isEmpty()) { reply("مخاطب «$recipient» پیدا نشد."); return }
+        if (best.size > 1 && best[0].score == best[1].score) {
+            AlertDialog.Builder(this).setTitle("کدام مخاطب؟")
+                .setItems(best.take(8).map { "${it.name} • ${it.number}" }.toTypedArray()) { _, which -> placeDirectCall(best[which].number, best[which].name) }
+                .setNegativeButton("لغو", null).show()
+            return
+        }
+        placeDirectCall(best.first().number, best.first().name)
+    }
+
+    private fun placeDirectCall(number: String, name: String) {
+        if (!prefs.getBoolean("call_direct_enabled", false) || ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            reply("قابلیت تماس یا مجوز تماس فعال نیست."); return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+            reply("در حال تماس با $name. به‌دلیل محدودیت اندروید، متن دلخواه را باید خودت در تماس بگویی.")
+        } catch (e: Exception) { reply("شروع تماس ممکن نشد: ${e.message ?: "خطای تماس"}") }
+    }
+
+    private fun handleConditionalWeatherSms(raw: String): Boolean {
+        val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
+        val looksConditional = (q.contains("اگر") || q.contains("اگه")) && q.contains("فردا") &&
+            (q.contains("بارون") || q.contains("باران") || q.contains("بارندگی")) && q.contains("پیام")
+        if (!looksConditional) return false
+        if (!prefs.getBoolean("conditional_commands_enabled", false)) { reply("فرمان‌های شرطی خاموش است؛ آن را در تنظیمات روشن کن."); return true }
+        if (!prefs.getBoolean("auto_sms_enabled", false)) { reply("برای اجرای این فرمان، ارسال خودکار پیامک باید روشن باشد."); return true }
+        val city = prefs.getString("weather_city", "").orEmpty().trim()
+        if (city.isBlank()) { reply("ابتدا شهر پیش‌بینی هوا را در تنظیمات مشخص کن."); return true }
+        val match = Regex("""(?:اگر|اگه).*?فردا.*?(?:بارون|باران|بارندگی).*?(?:به|برای)\s+(.+?)\s+(?:پیام\s*بده|پیامک\s*بده).*?(?:بنویس|متن(?:ش)?|بگو)\s*[:：،,-]*\s*(.+)$""").find(q)
+        if (match == null) { reply("فرمان را کامل بگو؛ مثال: اگر فردا باران می‌آید به یعقوب پیام بده بنویس نمیام سر کار."); return true }
+        val recipient = match.groupValues[1].trim()
+        val body = match.groupValues[2].trim()
+        status.text = "در حال بررسی پیش‌بینی فردا برای $city…"
+        automationExecutor.execute {
+            try {
+                val encoded = java.net.URLEncoder.encode(city, "UTF-8")
+                val geoUrl = java.net.URL("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=fa&format=json")
+                val geo = (geoUrl.openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 5000; readTimeout = 8000 }.let { conn ->
+                    try { conn.inputStream.bufferedReader().use { JSONObject(it.readText()) } } finally { conn.disconnect() }
+                }
+                val place = geo.optJSONArray("results")?.optJSONObject(0) ?: throw IllegalStateException("شهر در سرویس هواشناسی پیدا نشد.")
+                val lat = place.optDouble("latitude", Double.NaN)
+                val lon = place.optDouble("longitude", Double.NaN)
+                if (!lat.isFinite() || !lon.isFinite()) throw IllegalStateException("مختصات شهر دریافت نشد.")
+                val forecastUrl = java.net.URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&daily=precipitation_probability_max,precipitation_sum&forecast_days=2&timezone=auto")
+                val forecast = (forecastUrl.openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 5000; readTimeout = 8000 }.let { conn ->
+                    try { conn.inputStream.bufferedReader().use { JSONObject(it.readText()) } } finally { conn.disconnect() }
+                }
+                val daily = forecast.optJSONObject("daily") ?: throw IllegalStateException("پیش‌بینی روزانه در دسترس نیست.")
+                val probability = daily.optJSONArray("precipitation_probability_max")?.optInt(1, 0) ?: 0
+                val amount = daily.optJSONArray("precipitation_sum")?.optDouble(1, 0.0) ?: 0.0
+                val rain = probability >= 50 || amount >= 0.5
+                runOnUiThread {
+                    if (rain) {
+                        reply("برای فردا در $city احتمال بارندگی $probability٪ و بارش پیش‌بینی‌شده ${amount} میلی‌متر است؛ پیام را ارسال می‌کنم.")
+                        beginSmsFlow(recipient, body)
+                    } else reply("برای فردا در $city بارندگی قابل‌توجهی پیش‌بینی نشده؛ پیامی ارسال نشد.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { reply("بررسی شرط هواشناسی ناموفق بود؛ هیچ پیامی ارسال نشد. ${e.message ?: "خطای سرویس"}") }
+            }
+        }
+        return true
+    }
+
     private fun beginSmsFlow(recipient: String, body: String) {
         if (recipient.isBlank() || body.isBlank()) return
+        if (!prefs.getBoolean("auto_sms_enabled", false)) {
+            reply("ارسال خودکار پیامک خاموش است؛ آن را از تنظیمات روشن کن.")
+            return
+        }
         pendingSmsRecipient = recipient
         pendingSmsBody = body
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), requestSmsContacts)
-            reply("برای پیدا کردن مخاطب، اجازه دسترسی به مخاطبین را تأیید کن.")
+            reply("برای پیدا کردن مخاطب، اجازه دسترسی به مخاطبین را بده.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), requestSmsSendPermission)
+            reply("برای ارسال پیامک، مجوز ارسال پیامک لازم است.")
             return
         }
         openSmsForContact(recipient, body)
@@ -1870,27 +2160,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (best.size > 1 && best[0].score <= secondScore) {
             val labels = best.take(8).map { it.name + "  •  " + it.number }.toTypedArray()
             AlertDialog.Builder(this).setTitle("کدام مخاطب؟")
-                .setItems(labels) { _, which -> launchSmsComposer(best[which].number, body, best[which].name) }
+                .setItems(labels) { _, which -> sendSmsAutomatically(best[which].number, body, best[which].name) }
                 .setNegativeButton("لغو", null).show()
             return
         }
         val chosen = best.first()
-        launchSmsComposer(chosen.number, body, chosen.name)
+        sendSmsAutomatically(chosen.number, body, chosen.name)
     }
 
-    private fun launchSmsComposer(number: String, body: String, contactName: String) {
+    private fun sendSmsAutomatically(number: String, body: String, contactName: String) {
+        if (!prefs.getBoolean("auto_sms_enabled", false)) {
+            reply("ارسال خودکار پیامک خاموش است؛ هیچ پیامی ارسال نشد.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            reply("مجوز ارسال پیامک در دسترس نیست؛ هیچ پیامی ارسال نشد.")
+            return
+        }
         try {
-            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).apply {
-                putExtra("sms_body", body)
-            }
-            if (intent.resolveActivity(packageManager) == null) {
-                reply("برنامه پیامک پیش‌فرض روی گوشی پیدا نشد.")
-                return
-            }
-            startActivity(intent)
-            reply("پیام برای " + contactName + " آماده شد. متن را بررسی کن و دکمه ارسال را خودت بزن.")
+            val manager = SmsManager.getDefault()
+            val parts = manager.divideMessage(body)
+            if (parts.size > 1) manager.sendMultipartTextMessage(number, null, parts, null, null)
+            else manager.sendTextMessage(number, null, body, null, null)
+            reply("درخواست ارسال پیامک به $contactName ثبت شد؛ تحویل نهایی به وضعیت شبکه و اپراتور بستگی دارد.")
         } catch (e: Exception) {
-            reply("بازکردن صفحه پیامک ممکن نشد: " + (e.message ?: "خطا"))
+            reply("ارسال پیامک به $contactName ناموفق بود: " + (e.message ?: "خطای ارسال"))
         }
     }
 
@@ -2378,32 +2672,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         status.text = if (onlineConfigured) "در حال اتصال امن به دستیار آنلاین…" else "در حال فکر کردن روی گوشی…"
         setJarvisMode(JarvisOrbView.Mode.THINKING)
+        val historySnapshot = try { JSONArray(conversation.toString()) } catch (_: Exception) { JSONArray() }
         executor.execute {
             try {
-                val historyText = buildString {
-                    val first = (conversation.length() - 8).coerceAtLeast(0)
-                    for (i in first until conversation.length()) {
-                        val item = conversation.optJSONObject(i) ?: continue
-                        val role = item.optString("role", "user")
-                        val content = item.optString("content", "").takeLast(900)
-                        append(if (role == "assistant") "JARVIS: " else "کاربر: ")
-                        append(content).append("\\n")
-                    }
-                }
                 val answer = if (onlineConfigured) {
                     try {
                         agentCore.askOnline(
-                            "تاریخچه کوتاه گفتگو:\\n$historyText\\nپیام جدید کاربر:\\n${prompt.take(4000)}"
+                            prompt.take(2400),
+                            maxOutputChars = 4500,
+                            history = historySnapshot
                         ).trim()
                     } catch (onlineError: Exception) {
                         if (!localEnabled || !localAi.isLoaded()) throw onlineError
                         runOnUiThread { status.text = "اتصال آنلاین ناموفق؛ تلاش با مدل محلی…" }
-                        val localPrompt = agentCore.buildLocalPrompt(prompt, conversation)
-                        localAi.generate(localPrompt, 220).trim()
+                        val localPrompt = agentCore.buildLocalPrompt(prompt, historySnapshot)
+                        localAi.generate(localPrompt, 180).trim()
                     }
                 } else {
                     val localPrompt = agentCore.buildLocalPrompt(prompt, conversation)
-                    localAi.generate(localPrompt, 220).trim()
+                    localAi.generate(localPrompt, 180).trim()
                 }
                 val cleaned = answer.replace(Regex("<think>[\\s\\S]*?</think>"), "").trim()
                 if (cleaned.isBlank()) throw IllegalStateException("پاسخ دستیار خالی بود.")
@@ -2519,9 +2806,46 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) startWakeServiceNow()
             else reply("مجوز اعلان داده نشد؛ برای نمایش اعلان دائمی باید آن را از تنظیمات مجاز کنی")
         }
+        if (requestCode == requestAutoReplyPermissions) {
+            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+            prefs.edit().putBoolean("auto_reply_enabled", granted).apply()
+            refreshFeatureToggle(autoReplyToggleButton, "پاسخ خودکار پیامک دریافتی", granted && prefs.getBoolean("auto_sms_enabled", false))
+            reply(if (granted) "پاسخ خودکار پیامک دریافتی روشن شد؛ برای تولید پاسخ به اتصال هوش آنلاین نیاز دارد." else "مجوزهای لازم داده نشدند؛ پاسخ خودکار خاموش ماند.")
+            return
+        }
+        if (requestCode == requestCallPermission) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            prefs.edit().putBoolean("call_direct_enabled", granted).apply()
+            refreshFeatureToggle(directCallToggleButton, "تماس مستقیم با مخاطب", granted)
+            if (granted && pendingCallRecipient.isNotBlank()) {
+                val recipient = pendingCallRecipient
+                pendingCallRecipient = ""
+                beginCallFlow(recipient)
+            } else reply(if (granted) "تماس مستقیم فعال شد." else "مجوز تماس داده نشد؛ قابلیت خاموش ماند.")
+            return
+        }
+        if (requestCode == requestCallContacts) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) performContactCall(pendingCallRecipient)
+            else reply("برای پیدا کردن مخاطب، مجوز مخاطبین لازم است.")
+            return
+        }
         if (requestCode == requestSmsContacts) {
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) openSmsForContact(pendingSmsRecipient, pendingSmsBody)
-            else reply("بدون اجازه مخاطبین نمی‌توانم نام مخاطب را پیدا کنم.")
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) openSmsForContact(pendingSmsRecipient, pendingSmsBody)
+                else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), requestSmsSendPermission)
+            } else reply("بدون اجازه مخاطبین نمی‌توانم نام مخاطب را پیدا کنم.")
+            return
+        }
+        if (requestCode == requestSmsSendPermission) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            prefs.edit().putBoolean("auto_sms_enabled", granted).apply()
+            refreshAutoSmsToggle()
+            refreshFeatureToggle(autoReplyToggleButton, "پاسخ خودکار پیامک دریافتی", granted && prefs.getBoolean("auto_reply_enabled", false))
+            if (granted) {
+                reply("مجوز ارسال پیامک داده شد و ارسال خودکار روشن شد.")
+                if (pendingSmsRecipient.isNotBlank() && pendingSmsBody.isNotBlank()) openSmsForContact(pendingSmsRecipient, pendingSmsBody)
+            } else reply("مجوز ارسال پیامک داده نشد؛ ارسال خودکار خاموش ماند.")
             return
         }
         if (requestCode == requestMusicPermission) {

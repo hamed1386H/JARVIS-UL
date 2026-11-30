@@ -4,12 +4,21 @@ name: Build JARVIS APK from source ZIP
 
 on:
   workflow_dispatch:
+    inputs:
+      build_apk:
+        description: "ساخت APK فقط پس از تأیید صریح کاربر"
+        required: true
+        type: choice
+        options:
+          - "no"
+          - "yes"
+        default: "no"
   pull_request:
     branches: [ main ]
-    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
+    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'AndroidManifest.xml', 'MainActivity.kt', 'IncomingSmsReceiver.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
   push:
     branches: [ main, master ]
-    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
+    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'AndroidManifest.xml', 'MainActivity.kt', 'IncomingSmsReceiver.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
 
 permissions:
   contents: read
@@ -19,7 +28,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  validate:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Validate JARVIS source inputs without building an APK
+        run: |
+          test -s JARVIS_v1.3_LocalAI_GitHub.zip
+          test -s AndroidManifest.xml
+          grep -q 'android.permission.SEND_SMS' AndroidManifest.xml
+          grep -q 'android.permission.RECEIVE_SMS' AndroidManifest.xml
+          grep -q 'android.permission.CALL_PHONE' AndroidManifest.xml
+          test -s IncomingSmsReceiver.kt
+          test -s MainActivity.kt
+          test -s JarvisAgentCore.kt
+          test -s GitHubIntegration.kt
+          test -s WakeWordService.kt
+          test -s MusicPlaybackService.kt
+          test -s .github/workflows/build.yml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("AndroidManifest.xml").getroot()
+          ns = "{http://schemas.android.com/apk/res/android}"
+          permissions = {node.attrib.get(ns + "name") for node in root.findall("uses-permission")}
+          required = {"android.permission.SEND_SMS", "android.permission.RECEIVE_SMS", "android.permission.CALL_PHONE"}
+          assert required.issubset(permissions), "Required user-granted communication permissions are missing"
+          app = root.find("application")
+          assert app is not None and any(x.attrib.get(ns + "name") == ".IncomingSmsReceiver" for x in app.findall("receiver")), "SMS receiver is not registered"
+          print("Manifest XML and communication declarations are valid.")
+          PY
+          echo "Source inputs are present. APK packaging was not started."
+
   build:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_apk == 'yes'
     runs-on: ubuntu-latest
     env:
       JARVIS_SIGNING_CONFIGURED: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' }}
@@ -37,6 +80,7 @@ jobs:
       - name: Apply latest in-app voice input implementation
         run: |
           install -D MainActivity.kt jarvis-source/app/src/main/java/com/chtai/assistant/MainActivity.kt
+          install -D IncomingSmsReceiver.kt jarvis-source/app/src/main/java/com/chtai/assistant/IncomingSmsReceiver.kt
           install -D LocalAiEngine.kt jarvis-source/app/src/main/java/com/chtai/assistant/LocalAiEngine.kt
           install -D jarvis_llama.cpp jarvis-source/app/src/main/cpp/jarvis_llama.cpp
           install -D JarvisAgentCore.kt jarvis-source/app/src/main/java/com/chtai/assistant/JarvisAgentCore.kt
@@ -50,6 +94,9 @@ jobs:
           cp -R launcher-res/. jarvis-source/app/src/main/res/
           sed -i 's/<application/<application android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher_round"/' jarvis-source/app/src/main/AndroidManifest.xml
           sed -i '/<manifest/a\    <uses-permission android:name="android.permission.READ_CONTACTS" />' jarvis-source/app/src/main/AndroidManifest.xml
+          sed -i '/<manifest/a\    <uses-permission android:name="android.permission.SEND_SMS" />' jarvis-source/app/src/main/AndroidManifest.xml
+          sed -i '/<manifest/a\    <uses-permission android:name="android.permission.RECEIVE_SMS" />' jarvis-source/app/src/main/AndroidManifest.xml
+          sed -i '/<manifest/a\    <uses-permission android:name="android.permission.CALL_PHONE" />' jarvis-source/app/src/main/AndroidManifest.xml
           sed -i '/<manifest/a\    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />' jarvis-source/app/src/main/AndroidManifest.xml
           sed -i '/<manifest/a\    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />' jarvis-source/app/src/main/AndroidManifest.xml
           sed -i '/<manifest/a\    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' jarvis-source/app/src/main/AndroidManifest.xml
@@ -61,6 +108,9 @@ jobs:
           s = p.read_text()
           if 'MusicPlaybackService' not in s:
               s = s.replace('</application>', '        <service android:name=".MusicPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>')
+          if 'IncomingSmsReceiver' not in s:
+              receiver = '        <receiver android:name=".IncomingSmsReceiver" android:enabled="true" android:exported="true">\n            <intent-filter android:priority="999">\n                <action android:name="android.provider.Telephony.SMS_RECEIVED" />\n            </intent-filter>\n        </receiver>\n'
+              s = s.replace('</application>', receiver + '    </application>')
           missing = []
           if 'android.speech.RecognitionService' not in s:
               missing.append('''        <intent>
@@ -82,6 +132,8 @@ jobs:
               s = s.replace('<manifest', '<manifest', 1)
               s = s.replace('>', '>' + chr(10) + '    <uses-permission android:name="android.permission.INTERNET" />', 1)
               p.write_text(s)
+          # Persist service/receiver changes even when no queries or INTERNET permission needed patching.
+          p.write_text(s)
           # Add the GitHub entry to the existing settings UI without disturbing other settings.
           main = Path('jarvis-source/app/src/main/java/com/chtai/assistant/MainActivity.kt')
           m = main.read_text()
