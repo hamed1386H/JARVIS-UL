@@ -3,10 +3,14 @@ name: Build JARVIS APK from source ZIP
 # RapidAPI support: X-RapidAPI-Key and X-RapidAPI-Host are added by JarvisAgentCore.
 
 on:
+  # Legacy build path is gated too; no automatic APK build before full completion.
   workflow_dispatch:
-  push:
-    branches: [ main, master, 'feature/self-repair-1.8.0' ]
-    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'SelfRepairEngine.kt', 'FeatureToggleStore.kt', 'DynamicIslandService.kt', 'DynamicIslandSettingsActivity.kt', 'DynamicIslandBootReceiver.kt', 'FeatureToggleStore.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
+    inputs:
+      full_completion_approved:
+        description: "Only true after all agreed features are implemented and reviewed."
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,6 +21,7 @@ concurrency:
 
 jobs:
   build:
+    if: inputs.full_completion_approved == true
     runs-on: ubuntu-latest
     env:
       JARVIS_SIGNING_CONFIGURED: ${{ secrets.JARVIS_KEYSTORE_BASE64 != '' }}
