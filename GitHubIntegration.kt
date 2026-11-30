@@ -20,6 +20,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
+import org.json.JSONArray
 
 /**
  * User-controlled GitHub access for JARVIS.
@@ -107,26 +108,87 @@ class JarvisGitHubSettings(private val activity: Activity) {
                 }
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                val pathInput = EditText(activity).apply { hint = "مسیر فایل، مثلاً README.md" }
-                AlertDialog.Builder(activity).setTitle("خواندن فایل از GitHub").setView(pathInput)
-                    .setPositiveButton("خواندن") { _, _ ->
-                        val path = pathInput.text.toString().trim()
-                        if (path.isBlank()) { status.text = "مسیر فایل را وارد کن."; return@setPositiveButton }
-                        status.text = "در حال خواندن فایل از مخزن…"
-                        runRequest(status) {
-                            val api = GitHubApi(vault.read())
-                            val file = api.getContent(owner.text.toString().trim(), repo.text.toString().trim(), path)
-                            activity.runOnUiThread {
-                                AlertDialog.Builder(activity).setTitle(path)
-                                    .setMessage(file.take(12000))
-                                    .setPositiveButton("باشه", null).show()
-                            }
-                            "فایل با موفقیت خوانده شد: $path"
-                        }
-                    }.setNegativeButton("لغو", null).show()
+                val selectedOwner = owner.text.toString().trim()
+                val selectedRepo = repo.text.toString().trim()
+                if (!vault.hasToken()) {
+                    status.text = "ابتدا توکن GitHub را ذخیره و اتصال را آزمایش کن."
+                    return@setOnClickListener
+                }
+                prefs.edit().putString("owner", selectedOwner).putString("repo", selectedRepo).apply()
+                openGitHubBrowser(selectedOwner, selectedRepo, status, "")
             }
         }
         dialog.show()
+    }
+
+    /**
+     * Browse the repository tree on main. Users can open folders and files without typing paths.
+     */
+    private fun openGitHubBrowser(owner: String, repo: String, status: TextView, path: String) {
+        status.text = if (path.isBlank()) "در حال دریافت فهرست فایل‌های مخزن…" else "در حال باز کردن پوشه $path…"
+        worker.execute {
+            try {
+                val entries = GitHubApi(vault.read()).listContents(owner, repo, path)
+                val names = mutableListOf<String>()
+                val paths = mutableListOf<String>()
+                val isDirectory = mutableListOf<Boolean>()
+                if (path.isNotBlank()) {
+                    names.add("⬅ پوشه بالاتر")
+                    paths.add(path.substringBeforeLast('/', ""))
+                    isDirectory.add(true)
+                }
+                val sorted = (0 until entries.length()).mapNotNull { index ->
+                    entries.optJSONObject(index)
+                }.sortedWith(compareBy<JSONObject> { if (it.optString("type") == "dir") 0 else 1 }
+                    .thenBy { it.optString("name").lowercase() })
+                for (entry in sorted) {
+                    val name = entry.optString("name")
+                    val type = entry.optString("type")
+                    if (name.isBlank() || (type != "dir" && type != "file")) continue
+                    names.add((if (type == "dir") "📁 " else "📄 ") + name)
+                    paths.add(entry.optString("path"))
+                    isDirectory.add(type == "dir")
+                }
+                activity.runOnUiThread {
+                    if (activity.isFinishing) return@runOnUiThread
+                    status.text = "فهرست دریافت شد: ${names.size} مورد"
+                    val title = if (path.isBlank()) "مخزن $owner/$repo · شاخه main" else "پوشه: $path"
+                    AlertDialog.Builder(activity)
+                        .setTitle(title)
+                        .setItems(names.toTypedArray()) { _, which ->
+                            val selectedPath = paths[which]
+                            if (isDirectory[which]) {
+                                openGitHubBrowser(owner, repo, status, selectedPath)
+                            } else {
+                                status.text = "در حال خواندن ${names[which]}…"
+                                runRequest(status) {
+                                    val content = GitHubApi(vault.read()).getContent(owner, repo, selectedPath)
+                                    activity.runOnUiThread {
+                                        if (!activity.isFinishing) {
+                                            val preview = TextView(activity).apply {
+                                                text = content.take(30000)
+                                                textSize = 12f
+                                                setTextIsSelectable(true)
+                                                setPadding(24, 16, 24, 16)
+                                            }
+                                            val scroll = android.widget.ScrollView(activity).apply { addView(preview) }
+                                            AlertDialog.Builder(activity).setTitle(selectedPath)
+                                                .setView(scroll).setPositiveButton("بستن", null).show()
+                                        }
+                                    }
+                                    "فایل خوانده شد: $selectedPath"
+                                }
+                            }
+                        }
+                        .setNegativeButton("بستن", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                activity.runOnUiThread {
+                    if (!activity.isFinishing) status.text = "دریافت فهرست GitHub ناموفق بود: ${safeMessage(e)}"
+                }
+            }
+        }
     }
 
     private fun showWriteDialog(owner: String, repo: String, status: TextView) {
@@ -218,6 +280,32 @@ class JarvisGitHubSettings(private val activity: Activity) {
         }
 
         fun get(path: String): JSONObject = request("GET", path)
+
+        fun listContents(owner: String, repo: String, path: String): JSONArray {
+            val encoded = if (path.isBlank()) "" else "/" + encodePath(path)
+            val connection = (URL("https://api.github.com/repos/$owner/$repo/contents$encoded?ref=main").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 15000
+                readTimeout = 30000
+                useCaches = false
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+                setRequestProperty("User-Agent", "JARVIS-Android")
+            }
+            try {
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) {
+                    val detail = try { JSONObject(response).optString("message") } catch (_: Exception) { "" }
+                    throw IOException("GitHub HTTP $code: ${detail.ifBlank { "درخواست رد شد؛ دسترسی Contents را بررسی کن." }}")
+                }
+                return JSONArray(response)
+            } finally {
+                connection.disconnect()
+            }
+        }
 
         fun getContent(owner: String, repo: String, path: String): String {
             val encoded = encodePath(path)
