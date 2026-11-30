@@ -94,6 +94,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val localAi = LocalAiEngine()
     private val memoryStore by lazy { JarvisMemoryStore(this) }
     private val featureToggleStore by lazy { FeatureToggleStore(this) }
+    private val providerRouter by lazy { JarvisProviderRouter(this) }
     private val agentCore by lazy { JarvisAgentCore(this) }
     private val selfRepair by lazy { SelfRepairEngine(this) }
     private val updateManager by lazy { JarvisUpdateManager(this) }
@@ -474,7 +475,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showJarvisSettings() {
         val groups = arrayOf(
-            "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین"),
+            "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین", "مدیریت ۱۳ ارائه‌دهنده و تعویض خودکار"),
             "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
@@ -485,7 +486,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "حافظه JARVIS" to arrayOf("مدیریت حافظه چهارلایه و اطلاعات ذخیره‌شده")
         )
         val actions = arrayOf(
-            arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }),
+            arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { showProviderRouterSettings() }),
             arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
@@ -610,6 +611,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             prefs.getBoolean("wake_mode_enabled", false) || isWakeServiceRunning()
         }, { toggleWakeMode() })
         addToggle("مکالمه زنده", { liveModeActive }, { toggleLiveMode() })
+        addToggle("هوش آنلاین", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.ONLINE_AI, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI))
+        })
+        addToggle("تعویض خودکار بین ارائه‌دهندگان", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK))
+        })
         addToggle("کنترل موسیقی", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL))
         })
@@ -2859,6 +2866,79 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+
+    private fun askConfiguredOnline(prompt: String): String {
+        if (providerRouter.configuredCount() > 0) {
+            return providerRouter.ask(prompt,
+                featureToggleStore.isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK))
+        }
+        return agentCore.askOnline(prompt)
+    }
+
+    private fun showProviderRouterSettings() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(6))
+        }
+        val names = providerRouter.providers.map { it.title }
+        val spinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names)
+        }
+        val enabled = Switch(this).apply { text = "فعال‌بودن این ارائه‌دهنده"; isChecked = false }
+        val endpoint = EditText(this).apply { hint = "Endpoint HTTPS"; setSingleLine(true) }
+        val model = EditText(this).apply { hint = "نام مدل"; setSingleLine(true) }
+        val key = EditText(this).apply {
+            hint = "کلید API (رمزنگاری‌شده)"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val help = TextView(this).apply {
+            text = "کلیدها با Android Keystore رمزنگاری می‌شوند. فقط سرویس‌هایی که خودت فعال و پیکربندی کنی فراخوانی می‌شوند. ترتیب فهرست، اولویت تلاش است؛ حداکثر پنج سرویس امتحان می‌شوند."
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+        }
+        fun loadSelected(index: Int) {
+            val p = providerRouter.providers[index]
+            endpoint.setText(providerRouter.endpoint(p.id))
+            model.setText(providerRouter.model(p.id))
+            enabled.isChecked = providerRouter.isEnabled(p.id)
+            key.setText("")
+            key.hint = if (providerRouter.apiKey(p.id).isNotBlank()) "کلید ذخیره شده است؛ برای جایگزینی کلید جدید وارد کن" else "کلید API"
+        }
+        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                loadSelected(position)
+            }
+        }
+        panel.addView(help); panel.addView(spinner); panel.addView(enabled)
+        panel.addView(endpoint); panel.addView(model); panel.addView(key)
+        AlertDialog.Builder(this).setTitle("مسیریاب ۱۳ ارائه‌دهنده AI")
+            .setView(panel)
+            .setPositiveButton("ذخیره") { _, _ ->
+                val p = providerRouter.providers[spinner.selectedItemPosition]
+                try {
+                    val existingKey = providerRouter.apiKey(p.id)
+                    providerRouter.configure(p.id, enabled.isChecked, endpoint.text.toString(),
+                        model.text.toString(), key.text.toString().ifBlank { existingKey })
+                    if (providerRouter.configuredCount() > 0) featureToggleStore.setEnabled(FeatureToggleStore.Feature.ONLINE_AI, true)
+                    reply("تنظیمات " + p.title + " ذخیره شد. ارائه‌دهندگان فعال: " + providerRouter.configuredCount())
+                } catch (e: Exception) {
+                    reply("ذخیره تنظیمات انجام نشد: " + (e.message ?: "خطای نامشخص"))
+                }
+            }
+            .setNeutralButton("غیرفعال‌سازی همه") { _, _ ->
+                providerRouter.providers.forEach { p ->
+                    try { providerRouter.configure(p.id, false, providerRouter.endpoint(p.id),
+                        providerRouter.model(p.id), "") } catch (_: Exception) { }
+                }
+                featureToggleStore.setEnabled(FeatureToggleStore.Feature.ONLINE_AI, false)
+                reply("تمام اتصال‌های ابری غیرفعال شدند؛ مدل محلی مستقل باقی می‌ماند.")
+            }
+            .setNegativeButton("بستن", null).show()
+        loadSelected(0)
+    }
+
     private fun showOnlineAiSettings() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -2899,10 +2979,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setView(panel)
             .setPositiveButton("ذخیره") { _, _ ->
                 agentCore.saveConfig(endpoint.text.toString().trim(), key.text.toString(), model.text.toString().trim())
+                featureToggleStore.setEnabled(FeatureToggleStore.Feature.ONLINE_AI, agentCore.isOnlineConfigured())
                 reply(if (agentCore.isOnlineConfigured()) "تنظیمات موتور آنلاین ذخیره شد؛ ابتدا آنلاین و در صورت خطا محلی پاسخ می‌دهم." else "اتصال آنلاین غیرفعال شد؛ JARVIS از موتور محلی استفاده می‌کند.")
             }
             .setNeutralButton("پاک‌کردن اتصال") { _, _ ->
                 agentCore.saveConfig("", "", "")
+                featureToggleStore.setEnabled(FeatureToggleStore.Feature.ONLINE_AI, false)
                 reply("اطلاعات اتصال آنلاین پاک شد؛ حالت محلی فعال است.")
             }
             .setNegativeButton("بستن", null).show()
@@ -2924,7 +3006,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun askLocal(prompt: String) {
-        val onlineConfigured = agentCore.isOnlineConfigured()
+        val onlineEnabled = featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI)
+        val routedProvidersConfigured = providerRouter.configuredCount() > 0
+        val onlineConfigured = onlineEnabled && (routedProvidersConfigured || agentCore.isOnlineConfigured())
         val localEnabled = prefs.getBoolean("local_ai_enabled", true)
         if (!onlineConfigured && (!localEnabled || !localAi.isLoaded())) {
             reply("برای گفت‌وگو باید اتصال هوش آنلاین را در تنظیمات وارد کنی یا مدل محلی را دانلود و فعال کنی.")
@@ -2948,7 +3032,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 val answer = if (onlineConfigured) {
                     try {
-                        agentCore.askOnline(
+                        askConfiguredOnline(
                             "تاریخچه کوتاه گفتگو:\\n$historyText\\nپیام جدید کاربر:\\n${prompt.take(4000)}"
                         ).trim()
                     } catch (onlineError: Exception) {
