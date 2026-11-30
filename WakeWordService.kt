@@ -168,6 +168,10 @@ class WakeWordService : Service() {
                 if (!running.get() || Thread.currentThread().isInterrupted) break
                 if (offset == 0) continue
 
+                // Discard standby audio captured while JARVIS is speaking.
+                // Never pass speaker output to Whisper's wake-phrase detector.
+                if (getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
+                        .getBoolean("tts_playback_active", false)) continue
                 val samples = FloatArray(offset) { chunk[it].toFloat() / 32768f }
                 val heard = engine.transcribe(samples).lowercase()
                     .replace("ي", "ی")
