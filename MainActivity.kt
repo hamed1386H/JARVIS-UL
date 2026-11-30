@@ -2470,8 +2470,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     } else if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.READ_REMEMBER)) {
                         reply("Read & Remember هنگام خواندن فایل خاموش شد؛ چیزی ذخیره نشد.")
                     } else {
-                        memoryStore.remember("فایل متنی «$name»: $content", JarvisMemoryStore.Layer.EPISODIC)
-                        reply("متن فایل «$name» خوانده و در حافظه رمزنگاری‌شده ذخیره شد.")
+                        try {
+                            memoryStore.remember("فایل متنی «$name»: $content", JarvisMemoryStore.Layer.EPISODIC)
+                            reply("متن فایل «$name» خوانده و در حافظه رمزنگاری‌شده ذخیره شد.")
+                        } catch (e: Exception) {
+                            reply("متن فایل خوانده شد اما ذخیره امن آن ناموفق بود: " + (e.message ?: "خطای نامشخص"))
+                        }
                     }
                 }
             } catch (e: Exception) {
