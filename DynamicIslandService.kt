@@ -14,6 +14,8 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -41,6 +43,9 @@ class DynamicIslandService : Service() {
     private var initialY = 0
     private var dragMoved = false
     private var pulseAnimator: ValueAnimator? = null
+    private val gestureHandler = Handler(Looper.getMainLooper())
+    private var longPressTriggered = false
+    private val longPressAction = Runnable { longPressTriggered = true; openIslandSettings() }
 
     override fun onCreate() {
         super.onCreate()
@@ -155,6 +160,9 @@ class DynamicIslandService : Service() {
                         initialX = params.x
                         initialY = params.y
                         dragMoved = false
+                        longPressTriggered = false
+                        gestureHandler.removeCallbacks(longPressAction)
+                        gestureHandler.postDelayed(longPressAction, 650L)
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -162,6 +170,7 @@ class DynamicIslandService : Service() {
                         val dy = (event.rawY - dragStartY).toInt()
                         if (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5)) {
                             dragMoved = true
+                            gestureHandler.removeCallbacks(longPressAction)
                             params.x = initialX + dx
                             params.y = (initialY + dy).coerceAtLeast(dp(4))
                             try { windowManager?.updateViewLayout(touchedView, params) } catch (_: Exception) { }
@@ -169,10 +178,14 @@ class DynamicIslandService : Service() {
                         true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!dragMoved) touchedView.performClick()
+                        gestureHandler.removeCallbacks(longPressAction)
+                        if (!dragMoved && !longPressTriggered) touchedView.performClick()
                         true
                     }
-                    MotionEvent.ACTION_CANCEL -> true
+                    MotionEvent.ACTION_CANCEL -> {
+                        gestureHandler.removeCallbacks(longPressAction)
+                        true
+                    }
                     else -> true
                 }
             }
@@ -204,6 +217,12 @@ class DynamicIslandService : Service() {
             layoutParams = null
             stopSelf()
         }
+    }
+
+    private fun openIslandSettings() {
+        try {
+            startActivity(Intent(this, DynamicIslandSettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) { }
     }
 
     private fun renderOverlay() {
@@ -275,6 +294,7 @@ class DynamicIslandService : Service() {
         try {
             islandView?.let { windowManager?.removeView(it) }
         } catch (_: Exception) { }
+        gestureHandler.removeCallbacksAndMessages(null)
         pulseAnimator?.cancel()
         pulseAnimator = null
         islandView = null
