@@ -61,6 +61,7 @@ jobs:
           install -D JarvisSecretStore.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisSecretStore.kt"
           install -D JarvisProviderRouter.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisProviderRouter.kt"
           install -D JarvisScreenVisionService.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisScreenVisionService.kt"
+          install -D JarvisTaskPlanner.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisTaskPlanner.kt"
           install -D DynamicIslandService.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandService.kt"
           install -D DynamicIslandSettingsActivity.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandSettingsActivity.kt"
           install -D DynamicIslandBootReceiver.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandBootReceiver.kt"
