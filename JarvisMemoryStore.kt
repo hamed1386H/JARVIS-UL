@@ -53,10 +53,46 @@ class JarvisMemoryStore(context: Context) {
         entry
     }
 
+    /**
+     * Learn only coarse, allow-listed usage categories. Raw commands, contact names,
+     * message text and other personal payloads are deliberately never retained here.
+     * A visible habit suggestion is created after three observations.
+     */
+    fun observeHabit(category: String): Entry? = synchronized(lock) {
+        val titles = mapOf(
+            "music" to "استفاده مکرر از کنترل موسیقی",
+            "app_launch" to "بازکردن مکرر برنامه‌ها با فرمان صوتی",
+            "weather" to "بررسی مکرر وضعیت آب‌وهوا",
+            "download" to "پیگیری مکرر دانلودها",
+            "screen_read" to "استفاده مکرر از خواندن صفحه"
+        )
+        val title = titles[category] ?: return null
+        val all = readPersistent().toMutableList()
+        val marker = "__habit_signal__:$category:"
+        val old = all.firstOrNull { it.layer == Layer.HABITS && it.text.startsWith(marker) }
+        val count = (old?.text?.substringAfterLast(':')?.toIntOrNull() ?: 0) + 1
+        if (old != null) all.removeAll { it.id == old.id }
+        all.add(Entry(old?.id ?: java.util.UUID.randomUUID().toString(), Layer.HABITS,
+            marker + count, System.currentTimeMillis()))
+        val alreadySuggested = all.any {
+            it.layer == Layer.HABITS && it.text == "الگوی تکراری شناسایی شد: $title"
+        }
+        var suggestion: Entry? = null
+        if (count >= 3 && !alreadySuggested) {
+            suggestion = Entry(java.util.UUID.randomUUID().toString(), Layer.HABITS,
+                "الگوی تکراری شناسایی شد: $title", System.currentTimeMillis())
+            all.add(suggestion)
+        }
+        while (all.size > 500) all.removeAt(0)
+        writePersistent(all)
+        suggestion
+    }
+
     fun recall(query: String = "", limit: Int = 30): List<Entry> = synchronized(lock) {
         val q = query.trim().lowercase()
         (working.toList() + readPersistent())
             .asReversed()
+            .filterNot { it.text.startsWith("__habit_signal__:") }
             .filter { q.isBlank() || it.text.lowercase().contains(q) }
             .take(limit.coerceIn(1, 100))
     }
