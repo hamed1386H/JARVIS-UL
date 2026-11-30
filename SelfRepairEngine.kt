@@ -288,14 +288,22 @@ $original
      * source archive, reapplies every maintained source overlay, runs verification and
      * builds a signed update. The private release key remains only in GitHub Actions.
      */
-    fun startBuild(branch: String) {
-        require(branch.matches(Regex("jarvis-repair-[0-9]{8}-[0-9]{6}")) || branch == baseBranch) { "ساخت فقط از نسخه 1.8.4 یا شاخه تعمیر JARVIS مجاز است." }
+    fun startBuild(branch: String, fullCompletionApproved: Boolean = false) {
+        require(fullCompletionApproved) {
+            "ساخت APK تا تکمیل همه قابلیت‌ها و تأیید صریح جداگانه کاربر قفل است."
+        }
+        require(branch.matches(Regex("jarvis-repair-[0-9]{8}-[0-9]{6}")) || branch == baseBranch) {
+            "ساخت فقط از شاخه پایه یا شاخه تعمیر JARVIS مجاز است."
+        }
         val repo = repository()
         val workflow = request("GET", "https://api.github.com/repos/$repo/actions/workflows/self-build.yml", null)
         val id = workflow.optLong("id", -1L)
         check(id > 0) { "گردش‌کار بازسازی کامل پروژه پیدا نشد." }
+        val inputs = JSONObject()
+            .put("full_completion_approved", true)
+            .put("rebuild_reason", "Explicit user approval after full feature completion")
         request("POST", "https://api.github.com/repos/$repo/actions/workflows/$id/dispatches",
-            JSONObject().put("ref", branch))
+            JSONObject().put("ref", branch).put("inputs", inputs))
     }
 
     private fun request(method: String, url: String, body: JSONObject?): JSONObject {
