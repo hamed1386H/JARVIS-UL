@@ -78,6 +78,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Volatile private var lastTtsDoneAt: Long = 0L
     @Volatile private var lastTtsAudioPeak: Float = 0f
     private var wakeMode = false
+    private var pendingWakeMicPermission = false
+    private var pendingLiveMicPermission = false
     private val executor = Executors.newSingleThreadExecutor()
     // Keep continuous microphone capture/transcription off the AI/model worker queue.
     private val voiceExecutor = Executors.newSingleThreadExecutor()
@@ -1455,6 +1457,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (liveModeActive) {
+            pendingLiveMicPermission = false
             liveModeActive = false
             setLiveAudioCommunicationMode(false)
             cancelLiveRestart()
@@ -1465,6 +1468,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             updateIslandMicStatus("مکالمه زنده متوقف شد", false)
             return
         }
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.VOICE_INPUT)) {
+            reply("ورودی صوتی خاموش است؛ ابتدا آن را در مرکز کنترل روشن کن.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingLiveMicPermission = true
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), requestMic)
+            reply("برای شروع مکالمه زنده، اجازه میکروفون را بده.")
+            return
+        }
+        pendingLiveMicPermission = false
         liveModeActive = true
         setLiveAudioCommunicationMode(true)
         status.text = "گفتگوی زنده فعال شد؛ حذف پژواک بلندگو فعال شد؛ صحبت کن…"
@@ -1494,6 +1508,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            pendingWakeMicPermission = true
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), requestMic)
             return
         }
@@ -2078,6 +2093,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun toggleWakeMode() {
         if (prefs.getBoolean("wake_mode_enabled", false) || isWakeServiceRunning()) {
+            pendingWakeMicPermission = false
             wakeMode = false
             prefs.edit().putBoolean("wake_mode_enabled", false).apply()
             stopService(Intent(this, WakeWordService::class.java))
@@ -3897,8 +3913,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == requestMic && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) beginListening()
-        else if (requestCode == requestMic) reply("برای فرمان صوتی باید مجوز میکروفون را بدهی")
+        if (requestCode == requestMic) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                when {
+                    pendingWakeMicPermission -> {
+                        pendingWakeMicPermission = false
+                        startWakeServiceNow()
+                    }
+                    pendingLiveMicPermission -> {
+                        pendingLiveMicPermission = false
+                        liveModeActive = true
+                        setLiveAudioCommunicationMode(true)
+                        status.text = "گفتگوی زنده فعال شد؛ صحبت کن…"
+                        beginListening()
+                        updateIslandMicStatus("مکالمه زنده فعال شد", true)
+                    }
+                    else -> beginListening()
+                }
+            } else {
+                pendingWakeMicPermission = false
+                pendingLiveMicPermission = false
+                liveModeActive = false
+                reply("برای فرمان صوتی باید مجوز میکروفون را بدهی")
+            }
+        }
         if (requestCode == 104) {
             if (android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) startWakeServiceNow()
             else reply("مجوز اعلان داده نشد؛ برای نمایش اعلان دائمی باید آن را از تنظیمات مجاز کنی")
