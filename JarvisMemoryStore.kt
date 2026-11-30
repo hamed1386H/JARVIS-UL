@@ -70,10 +70,12 @@ class JarvisMemoryStore(context: Context) {
         val all = readPersistent().toMutableList()
         val marker = "__habit_signal__:$category:"
         val old = all.firstOrNull { it.layer == Layer.HABITS && it.text.startsWith(marker) }
-        val count = (old?.text?.substringAfterLast(':')?.toIntOrNull() ?: 0) + 1
+        val now = System.currentTimeMillis()
+        val withinWindow = old != null && now - old.createdAt <= 14L * 24L * 60L * 60L * 1000L
+        val count = if (withinWindow) (old?.text?.substringAfterLast(':')?.toIntOrNull() ?: 0) + 1 else 1
         if (old != null) all.removeAll { it.id == old.id }
         all.add(Entry(old?.id ?: java.util.UUID.randomUUID().toString(), Layer.HABITS,
-            marker + count, System.currentTimeMillis()))
+            marker + count, now))
         val alreadySuggested = all.any {
             it.layer == Layer.HABITS && it.text == "الگوی تکراری شناسایی شد: $title"
         }
