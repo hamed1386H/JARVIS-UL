@@ -475,6 +475,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
+            "کنترل قابلیت‌ها" to arrayOf("مرکز کنترل ON/OFF"),
             "نمایشگر شناور" to arrayOf("تنظیمات کامل Dynamic Island"),
             "خودساز و خودارتقایی" to arrayOf("ورود به مرکز برنامه‌نویسی و خودترمیم JARVIS")
         )
@@ -484,6 +485,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
             arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() }),
+            arrayOf<() -> Unit>({ showFeatureToggleCenter() }),
             arrayOf<() -> Unit>({ startActivity(Intent(this, DynamicIslandSettingsActivity::class.java)) }),
             arrayOf<() -> Unit>({ showSelfRepairConsole() })
         )
@@ -550,6 +552,86 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setPositiveButton("بستن", null)
             .create()
         dialog.show()
+    }
+
+
+    /** A single control center for features that already have real runtime handlers. */
+    private fun showFeatureToggleCenter() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(8))
+        }
+        val rows = mutableListOf<() -> Unit>()
+        fun addToggle(label: String, isEnabled: () -> Boolean, toggle: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(6), dp(8), dp(6))
+                background = glass(Color.rgb(13, 11, 31), Color.rgb(77, 65, 139), 14)
+            }
+            row.addView(TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTextColor(Color.WHITE)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            lateinit var button: Button
+            val refresh: () -> Unit = {
+                val enabled = isEnabled()
+                button.text = if (enabled) "ON" else "OFF"
+                button.setTextColor(Color.WHITE)
+                button.background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = dp(13).toFloat()
+                    setColor(if (enabled) Color.rgb(22, 145, 78) else Color.rgb(174, 42, 48))
+                    setStroke(dp(1), Color.argb(90, 220, 230, 255))
+                }
+            }
+            button = Button(this).apply {
+                isAllCaps = false
+                textSize = 12f
+                setOnClickListener {
+                    toggle()
+                    postDelayed({ refresh() }, 650L)
+                }
+            }
+            row.addView(button, LinearLayout.LayoutParams(dp(78), dp(42)))
+            panel.addView(row, LinearLayout.LayoutParams(-1, dp(58)).apply { bottomMargin = dp(7) })
+            rows.add(refresh)
+            refresh()
+        }
+
+        addToggle("هوش مصنوعی محلی", { prefs.getBoolean("local_ai_enabled", true) }, { toggleLocalAi() })
+        addToggle("کلمه بیدارباش / گوش‌به‌زنگ", {
+            prefs.getBoolean("wake_mode_enabled", false) || isWakeServiceRunning()
+        }, { toggleWakeMode() })
+        addToggle("مکالمه زنده", { liveModeActive }, { toggleLiveMode() })
+        addToggle("پخش پاسخ صوتی JARVIS", {
+            prefs.getBoolean("voice_output_enabled", true)
+        }, {
+            val next = !prefs.getBoolean("voice_output_enabled", true)
+            prefs.edit().putBoolean("voice_output_enabled", next).apply()
+            status.text = if (next) "خروجی صوتی JARVIS فعال شد" else "خروجی صوتی JARVIS خاموش شد"
+        })
+
+        panel.addView(TextView(this).apply {
+            text = "Dynamic Island تنظیمات مستقل ON/OFF و ظاهر خودش را دارد."
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(3), dp(6), dp(3), dp(5))
+        })
+        val islandButton = Button(this).apply {
+            text = "بازکردن تنظیمات Dynamic Island"
+            isAllCaps = false
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, DynamicIslandSettingsActivity::class.java))
+            }
+        }
+        panel.addView(islandButton, LinearLayout.LayoutParams(-1, dp(48)))
+        AlertDialog.Builder(this)
+            .setTitle("مرکز کنترل قابلیت‌ها")
+            .setView(panel)
+            .setPositiveButton("بستن", null)
+            .show()
+        panel.postDelayed({ rows.forEach { it() } }, 100L)
     }
 
 
@@ -2744,6 +2826,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         speak(message)
     }
     private fun speak(message: String) {
+        if (!prefs.getBoolean("voice_output_enabled", true)) {
+            setJarvisMode(JarvisOrbView.Mode.IDLE)
+            return
+        }
         if (!::tts.isInitialized) {
             pendingSpeech = message
             status.text = "پاسخ متنی آماده است؛ موتور صدای فارسی در حال راه‌اندازی است."
