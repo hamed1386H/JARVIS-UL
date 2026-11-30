@@ -11,8 +11,10 @@ import java.net.URL
  * Online mode is optional and only talks to a user-configured OpenAI-compatible endpoint.
  */
 class JarvisAgentCore(context: Context) {
-    private val prefs = context.getSharedPreferences("jarvis_agent", Context.MODE_PRIVATE)
-    private val secrets = JarvisSecretStore(context)
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences("jarvis_agent", Context.MODE_PRIVATE)
+    private val secrets = JarvisSecretStore(app)
+    private val providerRouter by lazy { JarvisProviderRouter(app) }
     @Synchronized fun apiKey(): String {
         val encrypted = secrets.get("provider.default.api_key")
         if (encrypted.isNotBlank()) return encrypted
@@ -65,6 +67,10 @@ class JarvisAgentCore(context: Context) {
 
     fun askOnline(userText: String): String {
         require(userText.isNotBlank()) { "پیام خالی است." }
+        if (providerRouter.configuredCount() > 0) {
+            val fallback = FeatureToggleStore(app).isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK)
+            return providerRouter.ask(userText, fallback)
+        }
         val target = normalizedEndpoint()
         val modelName = model().trim()
         require(modelName.isNotBlank() && modelName.length <= 200) { "نام مدل معتبر نیست." }
