@@ -2960,7 +2960,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setSingleLine(false)
         }
         val help = TextView(this).apply {
-            text = "کلیدها با Android Keystore رمزنگاری می‌شوند. فقط سرویس‌هایی که خودت فعال و پیکربندی کنی فراخوانی می‌شوند. ترتیب فهرست، اولویت تلاش است؛ حداکثر پنج سرویس امتحان می‌شوند."
+            text = "کلیدها با Android Keystore رمزنگاری می‌شوند. فقط سرویس‌هایی که خودت فعال و پیکربندی کنی فراخوانی می‌شوند. ترتیب فهرست، اولویت تلاش است؛ هنگام خطا سرویس‌های فعال بعدی نیز امتحان می‌شوند."
             textSize = 12f
             setTextColor(Color.LTGRAY)
         }
