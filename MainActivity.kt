@@ -3285,12 +3285,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .take(5000)
     }
 
+    private fun generateLocalResponse(prompt: String): String {
+        if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) && liteRtLm.isLoaded()) {
+            return liteRtLm.ask(prompt)
+        }
+        if (!localAi.isLoaded()) throw IllegalStateException("هیچ مدل محلی بارگذاری‌شده‌ای در دسترس نیست.")
+        return localAi.generate(prompt, 220)
+    }
+
     private fun askLocal(prompt: String) {
         val onlineEnabled = featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI)
         val routedProvidersConfigured = providerRouter.configuredCount() > 0
         val onlineConfigured = onlineEnabled && (routedProvidersConfigured || agentCore.isOnlineConfigured())
         val localEnabled = prefs.getBoolean("local_ai_enabled", true)
-        if (!onlineConfigured && (!localEnabled || !localAi.isLoaded())) {
+        val liteRtReady = featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) && liteRtLm.isLoaded()
+        val localReady = localEnabled && (liteRtReady || localAi.isLoaded())
+        if (!onlineConfigured && !localReady) {
             reply("برای گفت‌وگو باید اتصال هوش آنلاین را در تنظیمات وارد کنی یا مدل محلی را دانلود و فعال کنی.")
             return
         }
@@ -3316,14 +3326,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             "تاریخچه کوتاه گفتگو:\\n$historyText\\nپیام جدید کاربر:\\n${prompt.take(4000)}"
                         ).trim()
                     } catch (onlineError: Exception) {
-                        if (!localEnabled || !localAi.isLoaded()) throw onlineError
+                        if (!localEnabled || (!liteRtReady && !localAi.isLoaded())) throw onlineError
                         runOnUiThread { status.text = "اتصال آنلاین ناموفق؛ تلاش با مدل محلی…" }
-                        val localPrompt = agentCore.buildLocalPrompt(prompt, conversation)
-                        localAi.generate(localPrompt, 220).trim()
+                        val localPrompt = agentCore.buildLocalPrompt(prompt, conversation) +
+                            if (memoryContext.isNotBlank()) "\nحافظه مرتبط (غیرحساس):\n" + memoryContext else ""
+                        generateLocalResponse(localPrompt).trim()
                     }
                 } else {
-                    val localPrompt = agentCore.buildLocalPrompt(prompt, conversation)
-                    localAi.generate(localPrompt, 220).trim()
+                    val localPrompt = agentCore.buildLocalPrompt(prompt, conversation) +
+                        if (memoryContext.isNotBlank()) "\nحافظه مرتبط (غیرحساس):\n" + memoryContext else ""
+                    generateLocalResponse(localPrompt).trim()
                 }
                 val cleaned = answer.replace(Regex("<think>[\\s\\S]*?</think>"), "").trim()
                 if (cleaned.isBlank()) throw IllegalStateException("پاسخ دستیار خالی بود.")
