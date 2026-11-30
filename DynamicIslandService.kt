@@ -209,11 +209,11 @@ class DynamicIslandService : Service() {
         } else {
             buildString {
                 append("●  JARVIS")
-                if (showText) append("\\n").append(currentMessage)
-                if (prefs.getBoolean(KEY_SHOW_AI, true)) append("\\n").append("هوش مصنوعی: ").append(if (prefs.getBoolean(KEY_STATUS_AI, false)) "فعال" else "غیرفعال")
-                if (prefs.getBoolean(KEY_SHOW_WAVE, true)) append("\\n").append("میکروفون: ").append(if (prefs.getBoolean(KEY_STATUS_MIC, false)) "فعال" else "غیرفعال")
-                if (prefs.getBoolean(KEY_SHOW_MUSIC, true)) append("\\n").append("موسیقی: ").append(if (prefs.getBoolean(KEY_STATUS_MUSIC, false)) "در حال پخش" else "متوقف")
-                if (prefs.getBoolean(KEY_SHOW_DOWNLOADS, true)) append("\\n").append("دانلود: ").append(if (prefs.getBoolean(KEY_STATUS_DOWNLOAD, false)) "فعال" else "غیرفعال")
+                if (showText) append("\n").append(currentMessage)
+                if (prefs.getBoolean(KEY_SHOW_AI, true)) append("\n").append("هوش مصنوعی: ").append(if (prefs.getBoolean(KEY_STATUS_AI, false)) "فعال" else "غیرفعال")
+                if (prefs.getBoolean(KEY_SHOW_WAVE, true)) append("\n").append("میکروفون: ").append(if (prefs.getBoolean(KEY_STATUS_MIC, false)) "فعال" else "غیرفعال")
+                if (prefs.getBoolean(KEY_SHOW_MUSIC, true)) append("\n").append("موسیقی: ").append(if (prefs.getBoolean(KEY_STATUS_MUSIC, false)) "در حال پخش" else "متوقف")
+                if (prefs.getBoolean(KEY_SHOW_DOWNLOADS, true)) append("\n").append("دانلود: ").append(if (prefs.getBoolean(KEY_STATUS_DOWNLOAD, false)) "فعال" else "غیرفعال")
             }
         }
         val size = if (prefs.getBoolean(KEY_LARGE, false)) 16f else 12f
