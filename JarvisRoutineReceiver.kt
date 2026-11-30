@@ -15,7 +15,14 @@ import androidx.core.app.NotificationCompat
 class JarvisRoutineReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
-            try { JarvisRoutineStore(context).rescheduleAll() } catch (_: Exception) { }
+            try {
+                val store = JarvisRoutineStore(context)
+                if (FeatureToggleStore(context).isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION)) {
+                    store.rescheduleAll()
+                } else {
+                    store.cancelAllAlarms()
+                }
+            } catch (_: Exception) { }
             return
         }
         if (intent?.action != JarvisRoutineStore.ACTION_FIRE) return
