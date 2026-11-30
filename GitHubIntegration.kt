@@ -44,19 +44,19 @@ class JarvisGitHubSettings(private val activity: Activity) {
         val token = EditText(activity).apply {
             hint = if (vault.hasToken()) "توکن ذخیره شده؛ برای جایگزینی، توکن جدید را وارد کن" else "توکن Fine-grained GitHub"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            singleLine = true
+            setSingleLine(true)
         }
         root.addView(token, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         val owner = EditText(activity).apply {
             setText(prefs.getString("owner", "hamed1386H"))
             hint = "نام صاحب مخزن"
-            singleLine = true
+            setSingleLine(true)
         }
         root.addView(owner)
         val repo = EditText(activity).apply {
             setText(prefs.getString("repo", "JARVIS-UL"))
             hint = "نام مخزن"
-            singleLine = true
+            setSingleLine(true)
         }
         root.addView(repo)
         val status = TextView(activity).apply {
@@ -138,8 +138,8 @@ class JarvisGitHubSettings(private val activity: Activity) {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 8, 24, 8)
         }
-        val path = EditText(activity).apply { hint = "مسیر فایل در مخزن، مثلاً docs/notes.md"; singleLine = true }
-        val message = EditText(activity).apply { setText("Update file via JARVIS"); hint = "پیام commit"; singleLine = true }
+        val path = EditText(activity).apply { hint = "مسیر فایل در مخزن، مثلاً docs/notes.md"; setSingleLine(true) }
+        val message = EditText(activity).apply { setText("Update file via JARVIS"); hint = "پیام commit"; setSingleLine(true) }
         val content = EditText(activity).apply {
             hint = "محتوای کامل فایل جدید"
             minLines = 8
