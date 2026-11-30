@@ -147,6 +147,19 @@ class DynamicIslandSettingsActivity : Activity() {
         }
         root.addView(backgroundRow)
 
+        val allControls = Button(this).apply {
+            text = "بازکردن مرکز کنترل همه قابلیت‌های JARVIS"
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = buttonBackground(Color.rgb(35, 57, 110))
+            setOnClickListener {
+                startActivity(Intent(this@DynamicIslandSettingsActivity, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra("open_feature_center", true))
+            }
+        }
+        root.addView(allControls, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(14) })
+
         val permission = Button(this).apply {
             text = "مجوز نمایش روی برنامه‌های دیگر"
             isAllCaps = false
