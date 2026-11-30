@@ -145,6 +145,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         if (intent != null) setIntent(intent)
+        if (intent != null) consumeSharedContent(intent)
         // If this Activity is being brought forward from the background, defer handling
         // until onResume so the UI and microphone permission state are ready.
         if (activityVisible) consumeWakeIntent(intent)
@@ -184,6 +185,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         scheduleTtsInitTimeout()
         restoreConversation()
         buildUi()
+        consumeSharedContent(intent)
         registerModelDownloadReceiver()
         autoLoadLocalModel()
         autoLoadWhisperModel()
@@ -2078,6 +2080,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
 
     /** Handles explicit user-directed memory commands before normal AI command routing. */
+    private fun consumeSharedContent(source: Intent?) {
+        if (source == null || !featureToggleStore.isEnabled(FeatureToggleStore.Feature.READ_REMEMBER)) return
+        if (source.action != Intent.ACTION_SEND && source.action != Intent.ACTION_PROCESS_TEXT) return
+        val shared = (source.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            ?: source.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            ?: source.getStringExtra(Intent.EXTRA_HTML_TEXT).orEmpty()).trim()
+        if (shared.isBlank()) return
+        val plain = if (shared.contains("<") && shared.contains(">")) {
+            android.text.Html.fromHtml(shared, android.text.Html.FROM_HTML_MODE_COMPACT).toString()
+        } else shared
+        val clean = plain.replace(Regex("\\s+"), " ").trim().take(4000)
+        if (clean.isBlank()) return
+        try {
+            memoryStore.remember("محتوای به‌اشتراک‌گذاشته‌شده: $clean", JarvisMemoryStore.Layer.EPISODIC)
+            addLog("JARVIS", "متن به‌اشتراک‌گذاشته‌شده خوانده و در حافظه رمزنگاری‌شده دستگاه ذخیره شد.")
+            addConversationMessage("assistant", "محتوای به‌اشتراک‌گذاشته‌شده ذخیره شد.")
+            reply("متن را خواندم و برای مراجعه بعدی در حافظه محلی ذخیره کردم.")
+        } catch (e: Exception) {
+            reply("خواندن و ذخیره محتوا ناموفق بود: ${e.message ?: "خطای نامشخص"}")
+        }
+        source.removeExtra(Intent.EXTRA_TEXT)
+        source.removeExtra(Intent.EXTRA_HTML_TEXT)
+    }
+
     private fun handleMemoryCommand(raw: String): Boolean {
         val normalized = normalize(raw).trim()
         val rememberPhrases = listOf("یادت باشه", "به خاطر بسپار", "ذخیره کن", "این را به یاد داشته باش")
