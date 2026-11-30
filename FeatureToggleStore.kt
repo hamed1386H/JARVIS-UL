@@ -28,7 +28,7 @@ class FeatureToggleStore(context: Context) {
         DYNAMIC_ISLAND("feature_dynamic_island", "Dynamic Island", true),
         DYNAMIC_OVERLAY("feature_dynamic_overlay", "نمایش جزیره روی برنامه‌ها", true),
         DYNAMIC_BOOT("feature_dynamic_boot", "بازیابی جزیره پس از راه‌اندازی", true),
-        SCREEN_VISION("feature_screen_vision", "بینایی و درک صفحه", true),
+        SCREEN_VISION("feature_screen_vision", "بینایی و درک صفحه", true, true),
         READ_REMEMBER("feature_read_remember", "Read & Remember", true),
         MEMORY_WORKING("feature_memory_working", "حافظه موقت", true, true),
         MEMORY_LONG_TERM("feature_memory_long_term", "حافظه بلندمدت", true, true),
