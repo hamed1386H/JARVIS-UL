@@ -3727,10 +3727,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (!taskPlanner.isActive()) {
                 reply("برنامه چندمرحله‌ای فعالی در صف نیست.")
             } else {
-                val index = taskPlanner.currentIndex() + 1
-                val total = taskPlanner.totalSteps()
-                val state = if (taskPlanner.isPaused()) "متوقف" else "در انتظار فرمان مرحله بعد"
-                reply("وضعیت برنامه: مرحله $index از $total؛ $state. برای ادامه بگو «ادامه برنامه».")
+                try {
+                    val index = taskPlanner.currentIndex() + 1
+                    val total = taskPlanner.totalSteps()
+                    val state = if (taskPlanner.isPaused()) "متوقف" else "در انتظار فرمان مرحله بعد"
+                    reply("وضعیت برنامه: مرحله $index از $total؛ $state. برای ادامه بگو «ادامه برنامه».")
+                } catch (e: Exception) {
+                    reply("خواندن برنامه رمزنگاری‌شده ناموفق بود؛ برای محافظت از داده‌ها آن را پاک نکردم. جزئیات: " + (e.message ?: "خطای نامشخص"))
+                }
             }
             return true
         }
@@ -3738,9 +3742,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (!taskPlanner.isActive()) {
                 reply("برنامه‌ای برای ردکردن مرحله وجود ندارد.")
             } else {
-                if (taskPlanner.isPaused()) taskPlanner.resume()
-                taskPlanner.next()
-                executeCurrentPlannedStep()
+                try {
+                    if (taskPlanner.isPaused()) taskPlanner.resume()
+                    taskPlanner.next()
+                    executeCurrentPlannedStep()
+                } catch (e: Exception) {
+                    reply("ردکردن مرحله ناموفق بود؛ برنامه را پاک نکردم: " + (e.message ?: "خطای نامشخص"))
+                }
             }
             return true
         }
@@ -3760,8 +3768,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (!taskPlanner.isActive()) {
                 reply("برنامه در صف وجود ندارد.")
             } else {
-                if (taskPlanner.isPaused()) taskPlanner.resume() else taskPlanner.next()
-                executeCurrentPlannedStep()
+                try {
+                    if (taskPlanner.isPaused()) taskPlanner.resume() else taskPlanner.next()
+                    executeCurrentPlannedStep()
+                } catch (e: Exception) {
+                    reply("ادامه برنامه ناموفق بود؛ اطلاعات رمزنگاری‌شده را حفظ کردم: " + (e.message ?: "خطای نامشخص"))
+                }
             }
             return true
         }
@@ -3769,16 +3781,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun executeCurrentPlannedStep() {
-        val step = taskPlanner.current()
+        val step = try { taskPlanner.current() } catch (e: Exception) {
+            reply("خواندن مرحله امن برنامه ناموفق بود؛ هیچ داده‌ای حذف نشد: " + (e.message ?: "خطای نامشخص"))
+            return
+        }
         if (step == null) {
-            if (taskPlanner.isActive()) {
-                taskPlanner.cancel()
-                reply("تمام مراحل برنامه انجام شد.")
+            if (taskPlanner.isActive() && taskPlanner.isPaused()) {
+                reply("برنامه متوقف است؛ برای ادامه بگو «ادامه برنامه».")
+            } else if (taskPlanner.isActive()) {
+                reply("مرحله فعلی در صف پیدا نشد. برنامه را حفظ کردم؛ وضعیت سلامت حافظه را بررسی کن.")
             } else reply("برنامه متوقف یا تمام شده است.")
             return
         }
         val index = taskPlanner.currentIndex() + 1
-        val total = taskPlanner.totalSteps()
+        val total = try { taskPlanner.totalSteps() } catch (e: Exception) {
+            reply("خواندن تعداد مراحل ناموفق بود؛ برنامه حذف نشد: " + (e.message ?: "خطای نامشخص"))
+            return
+        }
         addLog("JARVIS", "اجرای مرحله " + index + " از " + total + ": " + step.command)
         status.text = "مرحله " + index + " از " + total + ": " + step.command
         updateIslandMessage("در حال اجرای مرحله " + index + " از " + total)
