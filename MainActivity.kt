@@ -53,7 +53,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var log: TextView
     private lateinit var chatScroll: ScrollView
     private lateinit var homeRoot: View
-    private lateinit var chatRoot: View
+    private lateinit var chatRoot: LinearLayout
     private var chatScreenVisible = false
     private lateinit var input: EditText
     private lateinit var tts: TextToSpeech
@@ -321,7 +321,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isVerticalScrollBarEnabled = true
             clipToPadding = false
             setPadding(dp(10), dp(12), dp(10), dp(12))
-            addView(log, ScrollView.LayoutParams(-1, -2))
+            addView(log, FrameLayout.LayoutParams(-1, -2))
             background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 20)
         }
         chatRoot.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
