@@ -3042,6 +3042,107 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return agentCore.askOnline(prompt)
     }
 
+
+    private fun promptLiteRtModelDownload() {
+        if (liteRtModelFile.exists() && liteRtModelFile.length() >= 500_000_000L) {
+            loadLiteRtLmModel()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("مدل آفلاین LiteRT-LM")
+            .setMessage("مدل Qwen3-0.6B حدود ۵۸۶ مگابایت است و روی خود گوشی اجرا می‌شود. برای دانلود به اینترنت و فضای خالی کافی نیاز داری. مدل روی حافظه خصوصی برنامه ذخیره می‌شود.")
+            .setPositiveButton("دانلود مدل") { _, _ -> downloadLiteRtModel() }
+            .setNegativeButton("بعداً", null)
+            .show()
+    }
+
+    private fun downloadLiteRtModel() {
+        val existingId = prefs.getLong(KEY_LITERT_DOWNLOAD_ID, -1L)
+        if (existingId > 0L) {
+            try {
+                val query = DownloadManager.Query().setFilterById(existingId)
+                val cursor = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).query(query)
+                cursor.use {
+                    if (it.moveToFirst() && it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)) == DownloadManager.STATUS_RUNNING) {
+                        reply("دانلود مدل LiteRT-LM از قبل در حال انجام است.")
+                        return
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+        try {
+            if (liteRtModelFile.exists()) liteRtModelFile.delete()
+            val request = DownloadManager.Request(Uri.parse(LITERT_MODEL_URL))
+                .setTitle("JARVIS • مدل آفلاین Qwen3-0.6B")
+                .setDescription("دریافت مدل LiteRT-LM حدود ۵۸۶ مگابایت")
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(false)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, LITERT_MODEL_FILENAME)
+            val id = (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+            prefs.edit().putLong(KEY_LITERT_DOWNLOAD_ID, id).apply()
+            updateIslandDownloadStatus("دانلود مدل آفلاین LiteRT-LM آغاز شد", true)
+            reply("دانلود مدل آفلاین آغاز شد. حجم آن حدود ۵۸۶ مگابایت است؛ پس از پایان، JARVIS آن را بارگذاری می‌کند.")
+        } catch (e: Exception) {
+            reply("شروع دانلود مدل LiteRT-LM ناموفق بود: " + (e.message ?: "خطای نامشخص"))
+        }
+    }
+
+    private fun handleLiteRtDownloadComplete(id: Long) {
+        val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+        var result = DownloadManager.STATUS_FAILED
+        var reason = 0
+        try {
+            manager.query(DownloadManager.Query().setFilterById(id)).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    result = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    reason = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                }
+            }
+        } catch (_: Exception) { }
+        updateIslandDownloadStatus("دانلود مدل آفلاین پایان یافت", false)
+        if (result == DownloadManager.STATUS_SUCCESSFUL && liteRtModelFile.exists() &&
+            liteRtModelFile.length() >= 500_000_000L) {
+            loadLiteRtLmModel()
+        } else {
+            try { liteRtModelFile.delete() } catch (_: Exception) { }
+            reply("دانلود مدل LiteRT-LM کامل نشد. کد خطا: " + reason)
+        }
+    }
+
+    private fun loadLiteRtLmModel() {
+        if (!liteRtModelFile.exists() || liteRtModelFile.length() < 500_000_000L) {
+            promptLiteRtModelDownload()
+            return
+        }
+        status.text = "در حال بارگذاری مدل آفلاین LiteRT-LM؛ ممکن است چند ثانیه طول بکشد…"
+        executor.execute {
+            try {
+                liteRtLm.load(liteRtModelFile)
+                featureToggleStore.setEnabled(FeatureToggleStore.Feature.LITERT_LM, true)
+                runOnUiThread { reply("مدل آفلاین LiteRT-LM آماده است و بدون اینترنت پاسخ می‌دهد.") }
+            } catch (e: Exception) {
+                featureToggleStore.setEnabled(FeatureToggleStore.Feature.LITERT_LM, false)
+                runOnUiThread { reply("بارگذاری LiteRT-LM ناموفق بود: " + (e.message ?: "خطای نامشخص")) }
+            }
+        }
+    }
+
+    private fun toggleLiteRtLm() {
+        val active = featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) && liteRtLm.isLoaded()
+        if (active) {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.LITERT_LM, false)
+            executor.execute { liteRtLm.unload() }
+            reply("مدل LiteRT-LM تخلیه شد؛ مدل GGUF محلی همچنان مستقل است.")
+            return
+        }
+        if (liteRtModelFile.exists() && liteRtModelFile.length() >= 500_000_000L) {
+            loadLiteRtLmModel()
+        } else {
+            promptLiteRtModelDownload()
+        }
+    }
+
     private fun showProviderRouterSettings() {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
