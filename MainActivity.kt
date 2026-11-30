@@ -1423,6 +1423,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             try { unregisterReceiver(wakeDetectedReceiver) } catch (_: Exception) {}
             wakeReceiverRegistered = false
         }
+        if (androidRecognitionActive || voiceCaptureActive.get()) {
+            updateIslandMicStatus("ورودی صوتی با خروج از صفحه متوقف شد", false)
+        }
         if (androidRecognitionActive) {
             androidRecognitionActive = false
             destroySpeechRecognizer()
@@ -1513,6 +1516,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "در حال شنیدن یا تبدیل گفتار هستم؛ کمی صبر کن…"
             return
         }
+        updateIslandMicStatus("در حال شنیدن فرمان", true)
         // Prefer Android's Persian speech service for a fast response. Whisper remains the offline fallback.
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             startAndroidSpeechRecognition()
@@ -1571,6 +1575,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         if (!androidRecognitionActive || isFinishing) return@runOnUiThread
                         cancelAndroidRecognitionTimeout()
                         androidRecognitionActive = false
+                        updateIslandMicStatus("تغییر به تشخیص آفلاین", false)
                         destroySpeechRecognizer()
                         status.text = "سرویس گفتار اندروید پاسخ نداد؛ تشخیص آفلاین را امتحان می‌کنم…"
                         startWhisperFallback()
@@ -1583,6 +1588,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()?.trim().orEmpty()
                         androidRecognitionActive = false
+                        updateIslandMicStatus("فرمان صوتی دریافت شد", false)
                         destroySpeechRecognizer()
                         if (text.length >= 2) {
                             if (::orbView.isInitialized) orbView.setAudioLevel(0f)
@@ -1684,6 +1690,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         status.text = "JARVIS گوش می‌دهد؛ واضح و نزدیک صحبت کن."
+        updateIslandMicStatus("در حال شنیدن فرمان آفلاین", true)
         setJarvisMode(JarvisOrbView.Mode.LISTENING)
         try {
             voiceExecutor.execute {
@@ -1795,6 +1802,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     try { recorder?.release() } catch (_: Exception) { }
                     voiceCaptureActive.set(false)
                     runOnUiThread {
+                        updateIslandMicStatus("ضبط فرمان پایان یافت", false)
                         if (::orbView.isInitialized) {
                             orbView.setAudioLevel(0f)
                             if (!::tts.isInitialized || !tts.isSpeaking) {
