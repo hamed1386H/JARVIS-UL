@@ -15,10 +15,10 @@ on:
         default: "no"
   pull_request:
     branches: [ main ]
-    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
+    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'AndroidManifest.xml', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
   push:
     branches: [ main, master ]
-    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
+    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'AndroidManifest.xml', 'MainActivity.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
 
 permissions:
   contents: read
@@ -37,6 +37,8 @@ jobs:
       - name: Validate JARVIS source inputs without building an APK
         run: |
           test -s JARVIS_v1.3_LocalAI_GitHub.zip
+          test -s AndroidManifest.xml
+          grep -q 'android.permission.SEND_SMS' AndroidManifest.xml
           test -s MainActivity.kt
           test -s JarvisAgentCore.kt
           test -s GitHubIntegration.kt
@@ -77,6 +79,7 @@ jobs:
           cp -R launcher-res/. jarvis-source/app/src/main/res/
           sed -i 's/<application/<application android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher_round"/' jarvis-source/app/src/main/AndroidManifest.xml
           sed -i '/<manifest/a\    <uses-permission android:name="android.permission.READ_CONTACTS" />' jarvis-source/app/src/main/AndroidManifest.xml
+          sed -i '/<manifest/a\    <uses-permission android:name="android.permission.SEND_SMS" />' jarvis-source/app/src/main/AndroidManifest.xml
           sed -i '/<manifest/a\    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />' jarvis-source/app/src/main/AndroidManifest.xml
           sed -i '/<manifest/a\    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />' jarvis-source/app/src/main/AndroidManifest.xml
           sed -i '/<manifest/a\    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' jarvis-source/app/src/main/AndroidManifest.xml
