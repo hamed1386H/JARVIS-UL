@@ -2243,8 +2243,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) { }
             return
         }
-        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI) || providerRouter.configuredCount() == 0) {
-            reply("برای تحلیل تصویری باید ابتدا یک سرویس بینایی مثل Gemini، Claude یا OpenAI را در تنظیمات ارائه‌دهندگان فعال کنی.")
+        val cloudVisionEnabled = featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI)
+        if (providerRouter.configuredCount() == 0 ||
+            (!cloudVisionEnabled && !providerRouter.isOllamaConfigured())) {
+            reply("برای تحلیل تصویری باید یک سرویس بینایی مثل Gemini، Claude، OpenAI یا Ollama محلی را فعال کنی.")
             return
         }
         AlertDialog.Builder(this)
