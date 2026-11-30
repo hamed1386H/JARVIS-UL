@@ -786,7 +786,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 try {
                     if (!selfRepair.isConfigured()) { statusText.text = "ابتدا GitHub token را ذخیره کن."; return@setOnClickListener }
                     if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI) ||
-                        (!agentCore.isOnlineConfigured() && providerRouter.configuredCount() == 0)) {
+                        (!agentCore.isOnlineConfigured() && providerRouter.configuredRemoteCount() == 0)) {
                         statusText.text = "ابتدا هوش آنلاین را از تنظیمات فعال و پیکربندی کن."
                         return@setOnClickListener
                     }
@@ -3236,7 +3236,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         model.text.toString(), key.text.toString().ifBlank { existingKey })
                     val order = priority.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }
                     providerRouter.setPriority(order)
-                    if (providerRouter.configuredCount() > 0) featureToggleStore.setEnabled(FeatureToggleStore.Feature.ONLINE_AI, true)
+                    if (providerRouter.configuredRemoteCount() > 0) featureToggleStore.setEnabled(FeatureToggleStore.Feature.ONLINE_AI, true)
                     reply("تنظیمات " + p.title + " ذخیره شد. ارائه‌دهندگان فعال: " + providerRouter.configuredCount())
                 } catch (e: Exception) {
                     reply("ذخیره تنظیمات انجام نشد: " + (e.message ?: "خطای نامشخص"))
@@ -3321,6 +3321,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun generateLocalResponse(prompt: String): String {
+        if (providerRouter.isOllamaConfigured()) {
+            try { return providerRouter.askOllama(prompt) } catch (_: Exception) { }
+        }
         if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) && liteRtLm.isLoaded()) {
             return liteRtLm.ask(prompt)
         }
@@ -3330,11 +3333,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun askLocal(prompt: String) {
         val onlineEnabled = featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI)
-        val routedProvidersConfigured = providerRouter.configuredCount() > 0
+        val routedProvidersConfigured = providerRouter.configuredRemoteCount() > 0
         val onlineConfigured = onlineEnabled && (routedProvidersConfigured || agentCore.isOnlineConfigured())
         val localEnabled = prefs.getBoolean("local_ai_enabled", true)
         val liteRtReady = featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) && liteRtLm.isLoaded()
-        val localReady = localEnabled && (liteRtReady || localAi.isLoaded())
+        val localReady = localEnabled && (liteRtReady || localAi.isLoaded() || providerRouter.isOllamaConfigured())
         if (!onlineConfigured && !localReady) {
             reply("برای گفت‌وگو باید اتصال هوش آنلاین را در تنظیمات وارد کنی یا مدل محلی را دانلود و فعال کنی.")
             return
@@ -3361,7 +3364,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             "تاریخچه کوتاه گفتگو:\\n$historyText\\nپیام جدید کاربر:\\n${prompt.take(4000)}"
                         ).trim()
                     } catch (onlineError: Exception) {
-                        if (!localEnabled || (!liteRtReady && !localAi.isLoaded())) throw onlineError
+                        if (!localEnabled || (!liteRtReady && !localAi.isLoaded() && !providerRouter.isOllamaConfigured())) throw onlineError
                         runOnUiThread { status.text = "اتصال آنلاین ناموفق؛ تلاش با مدل محلی…" }
                         val localPrompt = agentCore.buildLocalPrompt(prompt, conversation) +
                             if (memoryContext.isNotBlank()) "\nحافظه مرتبط (غیرحساس):\n" + memoryContext else ""
