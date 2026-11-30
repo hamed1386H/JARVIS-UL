@@ -730,7 +730,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
-        val filePath = EditText(this).apply { hint = "مسیر فایل، مثلاً MainActivity.kt"; setSingleLine(true); setText("MainActivity.kt") }
+        val filePath = EditText(this).apply { hint = "اختیاری: مسیر فایل (خالی = تشخیص خودکار توسط JARVIS)"; setSingleLine(true) }
         val taskInput = EditText(this).apply { hint = "مشکل یا قابلیت موردنظر را توضیح بده…"; minLines = 2; maxLines = 4; gravity = android.view.Gravity.TOP }
         val statusText = TextView(this).apply {
             text = if (selfRepair.isConfigured()) "GitHub متصل است. برای تولید اصلاحیه، هوش آنلاین هم باید تنظیم شده باشد." else "ابتدا دسترسی GitHub را ذخیره کن."
@@ -738,7 +738,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setTextColor(Color.rgb(190, 174, 255))
             setPadding(0, dp(8), 0, dp(4))
         }
-        val proposeButton = Button(this).apply { text = "تحلیل فایل و نمایش اصلاحیه در چت" }
+        val proposeButton = Button(this).apply { text = "تشخیص خودکار فایل و تولید اصلاحیه" }
         panel.addView(intro); panel.addView(repo); panel.addView(token); panel.addView(filePath)
         panel.addView(taskInput); panel.addView(proposeButton); panel.addView(statusText)
         val dialog = AlertDialog.Builder(this).setTitle("تنظیمات اتصال و خودساز").setView(panel)
@@ -778,15 +778,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             proposeButton.setOnClickListener {
                 try {
                     if (!selfRepair.isConfigured()) { statusText.text = "ابتدا GitHub token را ذخیره کن."; return@setOnClickListener }
-                    if (!agentCore.isOnlineConfigured()) { statusText.text = "ابتدا هوش آنلاین را از تنظیمات JARVIS پیکربندی کن."; return@setOnClickListener }
+                    if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI) ||
+                        (!agentCore.isOnlineConfigured() && providerRouter.configuredCount() == 0)) {
+                        statusText.text = "ابتدا هوش آنلاین را از تنظیمات فعال و پیکربندی کن."
+                        return@setOnClickListener
+                    }
                     val path = filePath.text.toString().trim()
                     val task = taskInput.text.toString().trim()
-                    if (path.isBlank() || task.isBlank()) { statusText.text = "مسیر فایل و شرح مشکل را وارد کن."; return@setOnClickListener }
+                    if (task.isBlank()) { statusText.text = "شرح تغییر یا مشکل را وارد کن؛ مسیر فایل اختیاری است."; return@setOnClickListener }
                     dialog.dismiss()
-                    addSelfRepairChatStage("۱/۴ · در حال دریافت فایل $path از GitHub و تحلیل درخواست…")
+                    addSelfRepairChatStage(if (path.isBlank())
+                        "۱/۴ · JARVIS خودش ساختار مخزن را بررسی و فایل مرتبط را انتخاب می‌کند…"
+                    else "۱/۴ · در حال دریافت فایل $path از GitHub و تحلیل درخواست…")
                     executor.execute {
                         try {
-                            val patch = selfRepair.proposeRepair(path, task, agentCore)
+                            val patch = if (path.isBlank()) selfRepair.proposeRepairAutomatically(task, agentCore)
+                                else selfRepair.proposeRepair(path, task, agentCore)
                             runOnUiThread {
                                 if (!isFinishing) {
                                     val preview = patch.content.take(1800)
