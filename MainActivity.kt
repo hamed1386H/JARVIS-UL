@@ -92,6 +92,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val conversation = JSONArray()
     private val maxHistoryMessages = 12
     private val localAi = LocalAiEngine()
+    private val memoryStore by lazy { JarvisMemoryStore(this) }
+    private val featureToggleStore by lazy { FeatureToggleStore(this) }
     private val agentCore by lazy { JarvisAgentCore(this) }
     private val selfRepair by lazy { SelfRepairEngine(this) }
     private val updateManager by lazy { JarvisUpdateManager(this) }
@@ -477,7 +479,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
             "کنترل قابلیت‌ها" to arrayOf("مرکز کنترل ON/OFF"),
             "نمایشگر شناور" to arrayOf("تنظیمات کامل Dynamic Island"),
-            "خودساز و خودارتقایی" to arrayOf("ورود به مرکز برنامه‌نویسی و خودترمیم JARVIS")
+            "خودساز و خودارتقایی" to arrayOf("ورود به مرکز برنامه‌نویسی و خودترمیم JARVIS"),
+            "حافظه JARVIS" to arrayOf("مدیریت حافظه چهارلایه و اطلاعات ذخیره‌شده")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }),
@@ -487,7 +490,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() }),
             arrayOf<() -> Unit>({ showFeatureToggleCenter() }),
             arrayOf<() -> Unit>({ startActivity(Intent(this, DynamicIslandSettingsActivity::class.java)) }),
-            arrayOf<() -> Unit>({ showSelfRepairConsole() })
+            arrayOf<() -> Unit>({ showSelfRepairConsole() }),
+            arrayOf<() -> Unit>({ showMemoryCenter() })
         )
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -604,6 +608,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             prefs.getBoolean("wake_mode_enabled", false) || isWakeServiceRunning()
         }, { toggleWakeMode() })
         addToggle("مکالمه زنده", { liveModeActive }, { toggleLiveMode() })
+        addToggle("حافظه موقت", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_WORKING) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.MEMORY_WORKING, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_WORKING))
+        })
+        addToggle("حافظه بلندمدت", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_LONG_TERM) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.MEMORY_LONG_TERM, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_LONG_TERM))
+        })
+        addToggle("یادگیری عادت‌ها", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_HABITS) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.MEMORY_HABITS, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_HABITS))
+        })
+        addToggle("حافظه حساس رمزنگاری‌شده", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_SENSITIVE) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.MEMORY_SENSITIVE, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_SENSITIVE))
+        })
+
         addToggle("پخش پاسخ صوتی JARVIS", {
             prefs.getBoolean("voice_output_enabled", true)
         }, {
@@ -2059,7 +2076,150 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return markers.any { q.contains(normalize(it)) }
     }
 
+
+    /** Handles explicit user-directed memory commands before normal AI command routing. */
+    private fun handleMemoryCommand(raw: String): Boolean {
+        val normalized = normalize(raw).trim()
+        val rememberPhrases = listOf("یادت باشه", "به خاطر بسپار", "ذخیره کن", "این را به یاد داشته باش")
+        val phrase = rememberPhrases.firstOrNull { normalized.startsWith(normalize(it)) }
+        if (phrase != null) {
+            val originalIndex = raw.indexOf(phrase)
+            val content = if (originalIndex >= 0) raw.substring(originalIndex + phrase.length).trim(' ', ':', '،', '.', '؛') else ""
+            if (content.isBlank()) {
+                reply("متنی برای ذخیره نگفتی. بعد از «یادت باشه» جمله‌ات را بگو.")
+                return true
+            }
+            val layer = when {
+                normalized.contains("حساس") -> FeatureToggleStore.Feature.MEMORY_SENSITIVE
+                normalized.contains("عادت") || normalized.contains("همیشه") -> FeatureToggleStore.Feature.MEMORY_HABITS
+                normalized.contains("امروز") || normalized.contains("دیروز") || normalized.contains("اتفاق") -> FeatureToggleStore.Feature.MEMORY_LONG_TERM
+                else -> FeatureToggleStore.Feature.MEMORY_LONG_TERM
+            }
+            if (!featureToggleStore.isEnabled(layer)) {
+                reply("این لایه حافظه خاموش است. از مرکز کنترل قابلیت‌ها آن را روشن کن.")
+                return true
+            }
+            try {
+                val memoryLayer = when (layer) {
+                    FeatureToggleStore.Feature.MEMORY_SENSITIVE -> JarvisMemoryStore.Layer.SENSITIVE
+                    FeatureToggleStore.Feature.MEMORY_HABITS -> JarvisMemoryStore.Layer.HABITS
+                    else -> JarvisMemoryStore.Layer.SEMANTIC
+                }
+                memoryStore.remember(content, memoryLayer)
+                reply(if (memoryLayer == JarvisMemoryStore.Layer.SENSITIVE)
+                    "اطلاعاتت در حافظه حساس و با کلید Android Keystore رمزنگاری شد."
+                else "به خاطر سپردم: $content")
+            } catch (e: Exception) {
+                reply("ذخیره در حافظه انجام نشد: ${e.message ?: "خطای نامشخص"}")
+            }
+            return true
+        }
+
+        if (normalized.contains("چی یادت هست") || normalized.contains("حافظه ات را نشان بده") ||
+            normalized.contains("چه چیزهایی ذخیره کردی") || normalized == normalize("حافظه من")) {
+            showMemoryCenter()
+            return true
+        }
+        if (normalized.contains("فراموش کن همه") || normalized.contains("پاک کن تمام حافظه") ||
+            normalized.contains("همه حافظه را پاک کن")) {
+            AlertDialog.Builder(this)
+                .setTitle("پاک‌کردن حافظه JARVIS")
+                .setMessage("تمام حافظه موقت، بلندمدت، عادت‌ها و اطلاعات حساس پاک شود؟ این کار قابل بازگشت نیست.")
+                .setNegativeButton("انصراف", null)
+                .setPositiveButton("پاک‌کردن") { _, _ ->
+                    memoryStore.clearAll()
+                    reply("تمام حافظه محلی JARVIS پاک شد.")
+                }.show()
+            return true
+        }
+        if (normalized.startsWith(normalize("فراموش کن "))) {
+            val query = raw.substringAfter("فراموش کن", "").trim()
+            val match = memoryStore.recall(query, 20).firstOrNull()
+            if (match == null) reply("موردی با این عبارت در حافظه پیدا نکردم.")
+            else {
+                AlertDialog.Builder(this).setTitle("حذف از حافظه")
+                    .setMessage("این مورد حذف شود؟\n\n${match.text}")
+                    .setNegativeButton("نه", null)
+                    .setPositiveButton("بله، فراموش کن") { _, _ ->
+                        memoryStore.forget(match.id)
+                        reply("این مورد را فراموش کردم.")
+                    }.show()
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun showMemoryCenter() {
+        val scroll = ScrollView(this)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(12))
+        }
+        val entries = try { memoryStore.recall("", 100) } catch (e: Exception) {
+            reply("خواندن حافظه امن ناموفق بود: ${e.message ?: "خطای نامشخص"}")
+            emptyList()
+        }
+        val counts = try { memoryStore.counts() } catch (_: Exception) { emptyMap() }
+        panel.addView(TextView(this).apply {
+            text = JarvisMemoryStore.Layer.values().joinToString("\n") { layer ->
+                "${layer.titleFa}: ${counts[layer] ?: 0}"
+            }
+            textSize = 13f
+            setTextColor(Color.rgb(190, 210, 255))
+            setPadding(0, 0, 0, dp(12))
+        })
+        if (entries.isEmpty()) {
+            panel.addView(TextView(this).apply {
+                text = "هنوز موردی در حافظه ذخیره نشده است."
+                setTextColor(Color.LTGRAY)
+                textSize = 13f
+            })
+        } else {
+            entries.forEach { entry ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = glass(Color.rgb(13, 11, 31), Color.rgb(77, 65, 139), 14)
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                }
+                row.addView(TextView(this).apply {
+                    text = "${entry.layer.titleFa} • ${entry.text}"
+                    textSize = 13f
+                    setTextColor(Color.WHITE)
+                })
+                val delete = Button(this).apply {
+                    text = "حذف این مورد"
+                    isAllCaps = false
+                    setOnClickListener {
+                        memoryStore.forget(entry.id)
+                        showMemoryCenter()
+                    }
+                }
+                row.addView(delete, LinearLayout.LayoutParams(-1, dp(40)))
+                panel.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            }
+        }
+        val clear = Button(this).apply {
+            text = "پاک‌کردن همه حافظه"
+            isAllCaps = false
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("تأیید پاک‌سازی")
+                    .setMessage("همه لایه‌های حافظه پاک شوند؟")
+                    .setNegativeButton("انصراف", null)
+                    .setPositiveButton("پاک‌کردن") { _, _ ->
+                        memoryStore.clearAll()
+                        showMemoryCenter()
+                    }.show()
+            }
+        }
+        panel.addView(clear, LinearLayout.LayoutParams(-1, dp(46)))
+        scroll.addView(panel)
+        AlertDialog.Builder(this).setTitle("حافظه چهارلایه JARVIS")
+            .setView(scroll).setPositiveButton("بستن", null).show()
+    }
+
     private fun handleCommand(raw: String) {
+        if (handleMemoryCommand(raw)) return
         val q = normalize(raw).trim()
         if (q == normalize("تأیید اصلاحیه") || q == normalize("تایید اصلاحیه")) {
             approvePendingSelfRepair()
