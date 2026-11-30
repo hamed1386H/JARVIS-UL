@@ -207,10 +207,15 @@ jobs:
       - name: Build APK with local llama.cpp runtime
         working-directory: jarvis-source
         run: |
-          test -n "$JARVIS_KEYSTORE_PATH" || { echo "Release signing key is required; refusing to create an unsigned update."; exit 1; }
-          gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" assembleDebug assembleRelease
+          gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" assembleDebug
+          if [ "$JARVIS_SIGNING_CONFIGURED" = "true" ]; then
+            gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm17.init.gradle" assembleRelease
+          else
+            echo "WARNING: JARVIS release keystore secrets are not configured. Debug APK only; it is not guaranteed to update an installed release."
+          fi
 
       - name: Verify release certificate matches the saved JARVIS release signing key
+        if: env.JARVIS_SIGNING_CONFIGURED == 'true'
         working-directory: jarvis-source
         run: |
           APK="app/build/outputs/apk/release/app-release.apk"
