@@ -86,25 +86,25 @@ jobs:
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
           sdkmanager --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
-      - name: Align Kotlin bytecode target with Android Java target
+      - name: Align Android Java and Kotlin bytecode targets
+        working-directory: jarvis-source
         run: |
-          cat > "$RUNNER_TEMP/jvm-target.init.gradle" <<'EOF'
-          gradle.projectsEvaluated {
-            allprojects {
-              tasks.matching { it.class.name.contains("KotlinCompile") }.configureEach { task ->
-                if (task.hasProperty("kotlinOptions")) {
-                  task.kotlinOptions.jvmTarget = "1.8"
-                }
-                if (task.hasProperty("compilerOptions")) {
-                  try {
-                    task.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8)
-                  } catch (ignored) { }
-                }
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle")
+          s = p.read_text()
+          if "compileOptions" not in s:
+              s = s.replace("    compileSdk 35", """    compileSdk 35
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
               }
-            }
-          }
-          EOF
+              kotlinOptions {
+                  jvmTarget = "17"
+              }""")
+          p.write_text(s)
+          PY
 
       - name: Compile Kotlin sources only (does not package an APK)
         working-directory: jarvis-source
-        run: gradle --no-daemon --max-workers=2 --stacktrace --init-script "$RUNNER_TEMP/jvm-target.init.gradle" compileDebugKotlin
+        run: gradle --no-daemon --max-workers=2 --stacktrace compileDebugKotlin
