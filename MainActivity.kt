@@ -3818,7 +3818,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 wakePromptPending = false
                 wakeCommandInProgress = true
                 beginListening()
-            } else if (wakeMode && activityVisible && !isFinishing && !wakeCommandInProgress) {
+            } else if (wakeMode && activityVisible && !isFinishing) {
+                wakeCommandInProgress = false
                 startWakeServiceNow()
             }
             return
@@ -3850,6 +3851,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
             pendingSpeech = lastSpeechText
             fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
+            if (wakePromptPending && activityVisible && !isFinishing) {
+                wakePromptPending = false
+                wakeCommandInProgress = true
+                beginListening()
+            } else if (wakeMode && activityVisible && !isFinishing) {
+                wakeCommandInProgress = false
+                startWakeServiceNow()
+            }
         } else {
             scheduleTtsPlaybackWatchdog()
             if (liveModeActive && activityVisible) scheduleLiveRestart()
