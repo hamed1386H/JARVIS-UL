@@ -191,7 +191,9 @@ class WakeWordService : Service() {
                 val customPhrase = getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
                     .getString("wake_phrase_custom", "").orEmpty()
                     .lowercase()
-                    .replace(Regex("\\s+"), "")
+                    .replace("ي", "ی")
+                    .replace("ك", "ک")
+                    .replace(Regex("[^\\p{L}\\p{N}]"), "")
                 val wakePhrases = listOf(
                     "جارویس", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن",
                     "بیدارشو", "jarvis"
