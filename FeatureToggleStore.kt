@@ -38,7 +38,7 @@ class FeatureToggleStore(context: Context) {
         LITERT_LM("feature_litert_lm", "مدل آفلاین LiteRT-LM", true),
         OLLAMA("feature_ollama", "اتصال محلی Ollama", true),
         MULTI_STEP_AGENT("feature_multi_step_agent", "اجرای دستورات چندمرحله‌ای", true, true),
-        ROUTINE_AUTOMATION("feature_routine_automation", "روتین‌ها و خودکارسازی", false),
+        ROUTINE_AUTOMATION("feature_routine_automation", "روتین‌ها و خودکارسازی", true),
         GITHUB_AGENT("feature_github_agent", "عامل GitHub", true),
         SELF_REPAIR("feature_self_repair", "خودترمیم و خودارتقایی", true),
         DIAGNOSTICS("feature_diagnostics", "گزارش سلامت و عیب‌یابی", true, true)
