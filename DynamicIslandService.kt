@@ -57,7 +57,7 @@ class DynamicIslandService : Service() {
                 manager.query(DownloadManager.Query().setFilterById(activeDownloadId)).use { cursor ->
                     if (!cursor.moveToFirst()) {
                         activeDownloadId = -1L
-                        prefs.edit().putBoolean(KEY_STATUS_DOWNLOAD, false).apply()
+                        prefs.edit().putBoolean(KEY_STATUS_DOWNLOAD, false).remove(KEY_ACTIVE_DOWNLOAD_ID).apply()
                         return
                     }
                     val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
@@ -65,7 +65,7 @@ class DynamicIslandService : Service() {
                     val done = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
                     if (status == DownloadManager.STATUS_SUCCESSFUL || status == DownloadManager.STATUS_FAILED) {
                         currentMessage = if (status == DownloadManager.STATUS_SUCCESSFUL) "دانلود کامل شد" else "دانلود ناموفق بود"
-                        prefs.edit().putBoolean(KEY_STATUS_DOWNLOAD, false).apply()
+                        prefs.edit().putBoolean(KEY_STATUS_DOWNLOAD, false).remove(KEY_ACTIVE_DOWNLOAD_ID).apply()
                         activeDownloadId = -1L
                         renderOverlay()
                         return
@@ -103,10 +103,12 @@ class DynamicIslandService : Service() {
                     prefs.edit().putBoolean(KEY_STATUS_DOWNLOAD, active).apply()
                     if (active) {
                         activeDownloadId = intent.getLongExtra(EXTRA_DOWNLOAD_ID, -1L)
+                        prefs.edit().putLong(KEY_ACTIVE_DOWNLOAD_ID, activeDownloadId).apply()
                         downloadProgressHandler.removeCallbacks(downloadProgressRunnable)
                         if (activeDownloadId > 0L) downloadProgressHandler.post(downloadProgressRunnable)
                     } else {
                         activeDownloadId = -1L
+                        prefs.edit().remove(KEY_ACTIVE_DOWNLOAD_ID).apply()
                         downloadProgressHandler.removeCallbacks(downloadProgressRunnable)
                     }
                 }
@@ -119,6 +121,11 @@ class DynamicIslandService : Service() {
             return START_NOT_STICKY
         }
         ensureOverlay()
+        activeDownloadId = prefs.getLong(KEY_ACTIVE_DOWNLOAD_ID, -1L)
+        if (activeDownloadId > 0L && prefs.getBoolean(KEY_STATUS_DOWNLOAD, false)) {
+            downloadProgressHandler.removeCallbacks(downloadProgressRunnable)
+            downloadProgressHandler.post(downloadProgressRunnable)
+        }
         renderOverlay()
         isRunning = islandView != null
         return START_STICKY
@@ -376,6 +383,7 @@ class DynamicIslandService : Service() {
         const val KEY_STATUS_MIC = "status_mic_active"
         const val KEY_STATUS_MUSIC = "status_music_active"
         const val KEY_STATUS_DOWNLOAD = "status_download_active"
+        const val KEY_ACTIVE_DOWNLOAD_ID = "active_download_id"
         const val ACTION_START = "com.chtai.assistant.DYNAMIC_ISLAND_START"
         const val ACTION_STOP = "com.chtai.assistant.DYNAMIC_ISLAND_STOP"
         const val ACTION_UPDATE = "com.chtai.assistant.DYNAMIC_ISLAND_UPDATE"
