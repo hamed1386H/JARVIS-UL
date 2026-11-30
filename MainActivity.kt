@@ -3064,7 +3064,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
 
     private fun askConfiguredOnline(prompt: String): String {
-        if (providerRouter.configuredCount() > 0) {
+        if (providerRouter.configuredRemoteCount() > 0) {
             return providerRouter.ask(prompt,
                 featureToggleStore.isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK))
         }
