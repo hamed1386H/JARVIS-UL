@@ -155,9 +155,6 @@ class JarvisScreenVisionService : AccessibilityService() {
             val service = instance ?: return false
             if (!FeatureToggleStore(service).isEnabled(FeatureToggleStore.Feature.SCREEN_VISION)) return false
             val externalWindow = service.windows.firstOrNull { it.id == service.lastExternalWindowId }
-                ?: service.windows.firstOrNull { window ->
-                    try { window.root?.packageName?.toString() != service.packageName } catch (_: Exception) { false }
-                }
             val root = externalWindow?.root ?: service.rootInActiveWindow ?: return false
             if (root.packageName?.toString() == service.packageName) {
                 try { root.recycle() } catch (_: Exception) { }
