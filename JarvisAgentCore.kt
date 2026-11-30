@@ -67,8 +67,10 @@ class JarvisAgentCore(context: Context) {
 
     fun askOnline(userText: String): String {
         require(userText.isNotBlank()) { "پیام خالی است." }
+        val toggles = FeatureToggleStore(app)
+        check(toggles.isEnabled(FeatureToggleStore.Feature.ONLINE_AI)) { "هوش آنلاین خاموش است." }
         if (providerRouter.configuredCount() > 0) {
-            val fallback = FeatureToggleStore(app).isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK)
+            val fallback = toggles.isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK)
             return providerRouter.ask(userText, fallback)
         }
         val target = normalizedEndpoint()
