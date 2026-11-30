@@ -67,7 +67,7 @@ class JarvisProviderRouter(context: Context) {
             (!p.needsKey || apiKey(p.id).isNotBlank())
     }
 
-    fun ask(userText: String): String {
+    fun ask(userText: String, allowFallback: Boolean = true): String {
         require(userText.isNotBlank()) { "پیام خالی است." }
         val candidates = priority().map { provider(it) }.filter { p ->
             isEnabled(p.id) && endpoint(p.id).isNotBlank() && model(p.id).isNotBlank() &&
@@ -75,7 +75,7 @@ class JarvisProviderRouter(context: Context) {
         }
         if (candidates.isEmpty()) throw IllegalStateException("هیچ سرویس ابری فعال و پیکربندی‌شده‌ای وجود ندارد.")
         val failures = mutableListOf<String>()
-        for (p in candidates.take(5)) {
+        for (p in candidates.take(if (allowFallback) 5 else 1)) {
             try { return request(p, userText) }
             catch (e: Exception) { failures.add(p.title + ": " + (e.message ?: "خطای نامشخص").take(150)) }
         }
