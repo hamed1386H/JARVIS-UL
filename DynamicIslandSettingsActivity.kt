@@ -105,6 +105,9 @@ class DynamicIslandSettingsActivity : Activity() {
                 Toast.makeText(this, "برای فعال‌سازی، مجوز نمایش شناور لازم است.", Toast.LENGTH_LONG).show()
             }
         }
+        if (prefs.getBoolean(DynamicIslandService.KEY_ENABLED, false) &&
+            !DynamicIslandService.isRunning && Settings.canDrawOverlays(this)
+        ) startIsland()
         refreshRows()
     }
 
@@ -142,7 +145,8 @@ class DynamicIslandSettingsActivity : Activity() {
             setTextColor(Color.WHITE)
             minWidth = dp(76)
             setOnClickListener {
-                val next = !prefs.getBoolean(key, defaultValue)
+                val current = if (key == DynamicIslandService.KEY_ENABLED) DynamicIslandService.isRunning else prefs.getBoolean(key, defaultValue)
+                val next = !current
                 if (key == DynamicIslandService.KEY_ENABLED && next) {
                     if (!Settings.canDrawOverlays(this@DynamicIslandSettingsActivity)) {
                         prefs.edit().putBoolean("pending_enable", true).apply()
@@ -162,7 +166,7 @@ class DynamicIslandSettingsActivity : Activity() {
 
     private fun refreshRows() {
         rows.forEach { (button, key) ->
-            val enabled = prefs.getBoolean(key, when (key) {
+            val enabled = if (key == DynamicIslandService.KEY_ENABLED) DynamicIslandService.isRunning else prefs.getBoolean(key, when (key) {
                 DynamicIslandService.KEY_SHOW_TEXT,
                 DynamicIslandService.KEY_SHOW_WAVE,
                 DynamicIslandService.KEY_SHOW_AI,
