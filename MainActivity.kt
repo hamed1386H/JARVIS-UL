@@ -3752,9 +3752,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .setAction(DynamicIslandService.ACTION_UPDATE)
                 .putExtra(DynamicIslandService.EXTRA_MESSAGE, message.take(180))
                 .putExtra(DynamicIslandService.EXTRA_AI_ACTIVE,
-                    (prefs.getBoolean("local_ai_enabled", true) && (localAi.isLoaded() || liteRtLm.isLoaded())) ||
+                    (prefs.getBoolean("local_ai_enabled", true) &&
+                        (localAi.isLoaded() || liteRtLm.isLoaded() || providerRouter.isOllamaConfigured())) ||
                         (featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI) &&
-                            (providerRouter.configuredCount() > 0 || agentCore.isOnlineConfigured())))
+                            (providerRouter.configuredRemoteCount() > 0 || agentCore.isOnlineConfigured())))
                 .putExtra(DynamicIslandService.EXTRA_MIC_ACTIVE, liveModeActive || isWakeServiceRunning())
             ContextCompat.startForegroundService(this, update)
         } catch (_: Exception) { }
