@@ -54,6 +54,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var chatScroll: ScrollView
     private lateinit var homeRoot: View
     private lateinit var chatRoot: LinearLayout
+    private lateinit var chatMessages: LinearLayout
     private var chatScreenVisible = false
     private lateinit var input: EditText
     private lateinit var tts: TextToSpeech
@@ -315,13 +316,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             LinearLayout.LayoutParams(dp(46), dp(46)))
         chatRoot.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
 
+        chatMessages = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(8))
+        }
         chatScroll = ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = true
             clipToPadding = false
             setPadding(dp(10), dp(12), dp(10), dp(12))
-            addView(log, FrameLayout.LayoutParams(-1, -2))
+            addView(chatMessages, FrameLayout.LayoutParams(-1, -2))
             background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 20)
         }
         chatRoot.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
@@ -729,14 +734,52 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val child = chatScroll.getChildAt(0)
             child == null || child.height - (chatScroll.scrollY + chatScroll.height) <= dp(48)
         } else true
-        val content = android.text.SpannableStringBuilder("\n\n$who: ")
-        content.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 2, content.length,
-            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        content.append(formatChatMessage(message))
-        log.append(content)
-        log.movementMethod = android.text.method.LinkMovementMethod.getInstance()
-        log.linksClickable = true
+
+        // Keep the legacy text buffer for compatibility with existing diagnostics and reset logic.
+        log.append("\\n\\n$who: ")
+        log.append(formatChatMessage(message))
         log.textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+
+        if (::chatMessages.isInitialized) {
+            val fromUser = who == "شما" || who.equals("user", ignoreCase = true)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = if (fromUser) Gravity.END else Gravity.START
+                setPadding(dp(2), dp(5), dp(2), dp(5))
+            }
+            val bubble = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), dp(9), dp(13), dp(10))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (fromUser) Color.rgb(29, 54, 91) else Color.rgb(29, 24, 54))
+                    cornerRadius = dp(17).toFloat()
+                    setStroke(dp(1), if (fromUser) Color.rgb(68, 127, 190) else Color.rgb(94, 78, 157))
+                }
+                elevation = dp(2).toFloat()
+            }
+            bubble.addView(TextView(this).apply {
+                text = if (fromUser) "شما" else "JARVIS"
+                textSize = 11f
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setTextColor(if (fromUser) Color.rgb(150, 205, 255) else Color.rgb(190, 174, 255))
+                gravity = if (fromUser) Gravity.END else Gravity.START
+                maxWidth = (resources.displayMetrics.widthPixels * 0.80f).toInt()
+            })
+            bubble.addView(TextView(this).apply {
+                text = formatChatMessage(message)
+                textSize = 15f
+                setLineSpacing(dp(4).toFloat(), 1.02f)
+                setTextColor(Color.rgb(239, 237, 250))
+                textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+                gravity = if (fromUser) Gravity.END else Gravity.START
+                movementMethod = android.text.method.LinkMovementMethod.getInstance()
+                linksClickable = true
+                maxWidth = (resources.displayMetrics.widthPixels * 0.80f).toInt()
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
+            row.addView(bubble, LinearLayout.LayoutParams(-2, -2))
+            chatMessages.addView(row, LinearLayout.LayoutParams(-1, -2))
+        }
+
         // Keep the newest message in view unless the user is deliberately reading older messages.
         if (::chatScroll.isInitialized && wasNearBottom) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
@@ -2256,6 +2299,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 while (conversation.length() > 0) conversation.remove(0)
                 prefs.edit().remove("conversation").apply()
                 log.text = "گفتگو پاک شد. من JARVIS هستم؛ چه کمکی از من برمی‌آید؟"
+                if (::chatMessages.isInitialized) chatMessages.removeAllViews()
+                addLog("JARVIS", "سلام، من JARVIS هستم؛ چه کمکی از من برمی‌آید؟")
                 reply("تاریخچه گفتگو پاک شد")
             }.setNegativeButton("لغو", null).show()
     }
