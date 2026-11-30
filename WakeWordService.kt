@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -83,11 +84,22 @@ class WakeWordService : Service() {
     private fun updateNotification(message: String, wakeDetected: Boolean = false) {
         getSystemService(NotificationManager::class.java)
             .notify(notificationId, buildNotification(message, wakeDetected))
+        val islandPrefs = getSharedPreferences(DynamicIslandService.PREFS, Context.MODE_PRIVATE)
+        if (islandPrefs.getBoolean(DynamicIslandService.KEY_ENABLED, false)) {
+            try {
+                val update = Intent(this, DynamicIslandService::class.java)
+                    .setAction(DynamicIslandService.ACTION_UPDATE)
+                    .putExtra(DynamicIslandService.EXTRA_MESSAGE, message)
+                    .putExtra(DynamicIslandService.EXTRA_MIC_ACTIVE, running.get() && !wakeDetected)
+                ContextCompat.startForegroundService(this, update)
+            } catch (_: Exception) { }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             running.set(false)
+            updateNotification("گوش‌به‌زنگ خاموش شد")
             try { activeRecorder?.stop() } catch (_: Exception) { }
             try { worker?.interrupt() } catch (_: Exception) { }
             stopForeground(STOP_FOREGROUND_REMOVE)
