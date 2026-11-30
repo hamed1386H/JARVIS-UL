@@ -3146,8 +3146,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val active = featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) && liteRtLm.isLoaded()
         if (active) {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.LITERT_LM, false)
-            executor.execute { liteRtLm.unload() }
-            reply("مدل LiteRT-LM تخلیه شد؛ مدل GGUF محلی همچنان مستقل است.")
+            executor.execute {
+                liteRtLm.unload()
+                val savedPath = prefs.getString("local_model_path", "").orEmpty()
+                val savedFile = if (savedPath.isNotBlank()) java.io.File(savedPath) else localModelFile
+                if (savedFile.isFile && isValidGguf(savedFile) && !localAi.isLoaded()) {
+                    try { localAi.load(savedFile.absolutePath, 2, 1024) } catch (_: Exception) { }
+                }
+                runOnUiThread { reply("LiteRT-LM خاموش شد؛ اگر مدل GGUF قبلی موجود باشد دوباره بارگذاری می‌شود.") }
+            }
             return
         }
         if (liteRtModelFile.exists() && liteRtModelFile.length() >= 500_000_000L) {
