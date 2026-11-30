@@ -80,8 +80,8 @@ class JarvisScreenVisionService : AccessibilityService() {
         }
         try {
             takeScreenshot(DisplayManager.DEFAULT_DISPLAY, mainExecutor,
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshot: ScreenshotResult) {
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                         var bitmap: Bitmap? = null
                         try {
                             val hardwareBitmap = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
