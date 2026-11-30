@@ -2154,11 +2154,63 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun handleScreenReadCommand(raw: String): Boolean {
         val q = normalize(raw)
+        val imageRequested = listOf("عکس صفحه", "تصویر صفحه", "اسکرین شات", "از صفحه عکس بگیر",
+            "صفحه را تصویری تحلیل کن", "این صفحه را ببین").any { q.contains(normalize(it)) }
+        if (imageRequested) {
+            requestScreenImageAnalysis()
+            return true
+        }
         val requested = listOf("صفحه رو بخون", "صفحه را بخوان", "الان چی روی صفحه است",
             "محتوای صفحه", "صفحه فعلی را بخوان", "این صفحه چیه").any { q.contains(normalize(it)) }
         if (!requested) return false
         readCurrentScreen()
         return true
+    }
+
+    private fun requestScreenImageAnalysis() {
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.SCREEN_VISION)) {
+            reply("بینایی صفحه خاموش است.")
+            return
+        }
+        if (!JarvisScreenVisionService.isEnabled(this)) {
+            reply("برای ثبت امن تصویر صفحه باید دسترسی خواندن صفحه را در تنظیمات Accessibility برای JARVIS فعال کنی.")
+            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) { }
+            return
+        }
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.ONLINE_AI) || providerRouter.configuredCount() == 0) {
+            reply("برای تحلیل تصویری باید ابتدا یک سرویس بینایی مثل Gemini، Claude یا OpenAI را در تنظیمات ارائه‌دهندگان فعال کنی.")
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("اجازه تحلیل تصویر صفحه")
+            .setMessage("یک تصویر موقت از صفحه فعلی گرفته و برای سرویس هوش مصنوعی فعال ارسال می‌شود. ممکن است تصویر شامل اطلاعات خصوصی باشد. تصویر روی گوشی ذخیره نمی‌شود. ادامه می‌دهی؟")
+            .setPositiveButton("اجازه می‌دهم") { _, _ ->
+                status.text = "در حال ثبت تصویر امن صفحه…"
+                JarvisScreenVisionService.requestScreenshot { image, error ->
+                    runOnUiThread {
+                        if (image.isNullOrBlank()) {
+                            reply(error ?: "ثبت تصویر صفحه ناموفق بود.")
+                        } else {
+                            status.text = "تصویر ثبت شد؛ در حال تحلیل…"
+                            addLog("JARVIS", "تصویر موقت صفحه برای تحلیل درخواست شد.")
+                            executor.execute {
+                                try {
+                                    val answer = providerRouter.analyzeImage(
+                                        "این تصویر صفحه فعلی گوشی است. متن‌های قابل‌مشاهده، برنامه و وضعیت صفحه را خلاصه کن. اگر کاربر درخواست اقدام نکرده، فقط توضیح بده و هیچ اقدامی را ادعا نکن.",
+                                        image,
+                                        featureToggleStore.isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK)
+                                    )
+                                    runOnUiThread { reply(answer) }
+                                } catch (e: Exception) {
+                                    runOnUiThread { reply("تحلیل تصویر ناموفق بود: " + (e.message ?: "خطای نامشخص")) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("انصراف", null)
+            .show()
     }
 
     private fun readCurrentScreen() {
