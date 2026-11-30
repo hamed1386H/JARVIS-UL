@@ -2931,6 +2931,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         status.text = "در حال بارگذاری مدل محلی روی گوشی…"
         executor.execute {
             try {
+                try { liteRtLm.unload() } catch (_: Exception) { }
+                featureToggleStore.setEnabled(FeatureToggleStore.Feature.LITERT_LM, false)
                 require(file.length() <= 1_800_000_000L) { "این مدل برای حافظه گوشی سنگین است؛ مدل Qwen3-1.7B را انتخاب کن." }
                 localAi.load(file.absolutePath, 2, 1024)
                 prefs.edit().putString("local_model_path", file.absolutePath).putBoolean("local_ai_enabled", true).apply()
@@ -2942,6 +2944,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun autoLoadLocalModel() {
+        if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.LITERT_LM) &&
+            liteRtModelFile.exists() && liteRtModelFile.length() >= 500_000_000L) {
+            loadLiteRtLmModel()
+            return
+        }
         if (!prefs.getBoolean("local_ai_enabled", true)) {
             status.text = "هوش مصنوعی محلی خاموش است"
             return
@@ -3124,6 +3131,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         status.text = "در حال بارگذاری مدل آفلاین LiteRT-LM؛ ممکن است چند ثانیه طول بکشد…"
         executor.execute {
             try {
+                if (localAi.isLoaded()) localAi.unload()
                 liteRtLm.load(liteRtModelFile)
                 featureToggleStore.setEnabled(FeatureToggleStore.Feature.LITERT_LM, true)
                 runOnUiThread { reply("مدل آفلاین LiteRT-LM آماده است و بدون اینترنت پاسخ می‌دهد.") }
