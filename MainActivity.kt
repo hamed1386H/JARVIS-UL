@@ -623,8 +623,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addToggle("تعویض خودکار بین ارائه‌دهندگان", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.PROVIDER_FALLBACK))
         })
-        addToggle("بینایی صفحه (وضعیت مجوز)", { JarvisScreenVisionService.isEnabled(this) }, {
-            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) { reply("تنظیمات دسترس‌پذیری باز نشد.") }
+        addToggle("بینایی صفحه (مجوز Accessibility)", {
+            featureToggleStore.isEnabled(FeatureToggleStore.Feature.SCREEN_VISION) &&
+                JarvisScreenVisionService.isEnabled(this)
+        }, {
+            val serviceEnabled = JarvisScreenVisionService.isEnabled(this)
+            if (!serviceEnabled) {
+                featureToggleStore.setEnabled(FeatureToggleStore.Feature.SCREEN_VISION, true)
+                try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                catch (_: Exception) { reply("تنظیمات دسترس‌پذیری باز نشد.") }
+            } else {
+                featureToggleStore.setEnabled(FeatureToggleStore.Feature.SCREEN_VISION,
+                    !featureToggleStore.isEnabled(FeatureToggleStore.Feature.SCREEN_VISION))
+            }
         })
         addToggle("نمایش وضعیت دانلود در جزیره", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS))
