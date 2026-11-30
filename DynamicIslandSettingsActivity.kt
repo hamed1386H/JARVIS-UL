@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -214,14 +216,17 @@ class DynamicIslandSettingsActivity : Activity() {
         try {
             val intent = Intent(this, DynamicIslandService::class.java).setAction(DynamicIslandService.ACTION_START)
             ContextCompat.startForegroundService(this, intent)
+            Handler(Looper.getMainLooper()).postDelayed({ if (!isFinishing) refreshRows() }, 700L)
         } catch (_: Exception) {
             prefs.edit().putBoolean(DynamicIslandService.KEY_ENABLED, false).apply()
             Toast.makeText(this, "شروع سرویس جزیره ممکن نشد؛ مجوزها و محدودیت باتری را بررسی کن.", Toast.LENGTH_LONG).show()
+            refreshRows()
         }
     }
 
     private fun stopIsland() {
         stopService(Intent(this, DynamicIslandService::class.java))
+        Handler(Looper.getMainLooper()).postDelayed({ if (!isFinishing) refreshRows() }, 350L)
     }
 
     private fun buttonBackground(color: Int) = GradientDrawable().apply {
