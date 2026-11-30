@@ -67,6 +67,11 @@ class JarvisGitHubSettings(private val activity: Activity) {
         }
         root.addView(status)
         root.addView(android.widget.Button(activity).apply {
+            text = "درخواست تغییر خودکار از JARVIS"
+            isAllCaps = false
+            setOnClickListener { showAgentRequestDialog(owner.text.toString().trim(), repo.text.toString().trim(), status) }
+        })
+        root.addView(android.widget.Button(activity).apply {
             text = "پیش‌نمایش و ثبت تغییر در شاخه main"
             isAllCaps = false
             setOnClickListener { showWriteDialog(owner.text.toString().trim(), repo.text.toString().trim(), status) }
@@ -119,6 +124,155 @@ class JarvisGitHubSettings(private val activity: Activity) {
             }
         }
         dialog.show()
+    }
+
+    /**
+     * AI-assisted repository editing. JARVIS discovers candidate source files itself,
+     * asks the configured online model to select and edit them, then requires explicit
+     * user approval before writing any change to main. It never deletes files.
+     */
+    private fun showAgentRequestDialog(owner: String, repo: String, status: TextView) {
+        if (!vault.hasToken()) {
+            status.text = "ابتدا توکن GitHub را در همین صفحه ذخیره و اتصال را آزمایش کن."
+            return
+        }
+        val agent = JarvisAgentCore(activity)
+        if (!agent.isOnlineConfigured()) {
+            status.text = "برای تحلیل و تولید تغییر کد، ابتدا هوش آنلاین را در تنظیمات JARVIS پیکربندی کن."
+            return
+        }
+        val request = EditText(activity).apply {
+            hint = "مثلاً: مشکل پخش صدای فارسی را پیدا کن و اصلاح کن"
+            minLines = 3
+            gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        }
+        AlertDialog.Builder(activity).setTitle("برنامه‌نویس خودکار JARVIS")
+            .setMessage("درخواستت را بنویس. JARVIS خودش فایل‌های مرتبط را پیدا و تحلیل می‌کند. هیچ تغییری بدون تأیید نهایی تو روی main ثبت نمی‌شود.")
+            .setView(request)
+            .setPositiveButton("تحلیل و آماده‌سازی تغییر", null)
+            .setNegativeButton("لغو", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val task = request.text.toString().trim()
+                        if (task.isBlank()) {
+                            status.text = "درخواست تغییر را بنویس."
+                            return@setOnClickListener
+                        }
+                        dialog.dismiss()
+                        prepareAgentChange(owner, repo, task, status, agent)
+                    }
+                }
+                dialog.show()
+            }
+    }
+
+    private fun prepareAgentChange(owner: String, repo: String, task: String, status: TextView, agent: JarvisAgentCore) {
+        status.text = "JARVIS در حال بررسی ساختار مخزن و پیدا کردن فایل‌های مرتبط است…"
+        worker.execute {
+            try {
+                val api = GitHubApi(vault.read())
+                val tree = api.get("/repos/$owner/$repo/git/trees/main?recursive=1")
+                    .optJSONArray("tree") ?: throw IOException("فهرست فایل‌های مخزن دریافت نشد.")
+                val candidates = (0 until tree.length()).mapNotNull { tree.optJSONObject(it) }
+                    .filter { it.optString("type") == "blob" }
+                    .map { it.optString("path") }
+                    .filter { path ->
+                        val lower = path.lowercase()
+                        (lower.endsWith(".kt") || lower.endsWith(".java") || lower.endsWith(".xml") ||
+                            lower.endsWith(".gradle") || lower.endsWith(".kts") || lower.endsWith(".md")) &&
+                            !lower.contains("/build/") && !lower.startsWith("build/")
+                    }.take(700)
+                if (candidates.isEmpty()) throw IOException("فایل سورس قابل بررسی در مخزن پیدا نشد.")
+                val selectionPrompt = """
+تو نقش مهندس ارشد اندروید پروژه JARVIS را داری. درخواست کاربر:
+$task
+
+فهرست مسیرهای موجود در مخزن:
+${candidates.joinToString("\n")}
+
+فقط مسیر فایل‌های واقعاً لازم را انتخاب کن؛ حداکثر 4 فایل. مسیر جدید نساز و فایل ناموجود انتخاب نکن.
+فقط JSON معتبر برگردان، بدون Markdown: {"files":["path/one","path/two"]}
+""".trimIndent()
+                val selection = extractJsonObject(agent.askOnline(selectionPrompt))
+                val selected = selection.optJSONArray("files") ?: throw IOException("مدل مسیر فایل‌های مرتبط را در قالب معتبر برنگرداند.")
+                val allowed = candidates.toSet()
+                val paths = (0 until selected.length()).mapNotNull { selected.optString(it).takeIf { p -> p in allowed } }.distinct().take(4)
+                if (paths.isEmpty()) throw IOException("هیچ فایل معتبر و مرتبطی برای تغییر انتخاب نشد.")
+                val filePayload = JSONArray()
+                val original = linkedMapOf<String, JSONObject>()
+                var totalChars = 0
+                for (path in paths) {
+                    val fileJson = api.getContentObject(owner, repo, path)
+                    val content = api.decodeContent(fileJson)
+                    totalChars += content.length
+                    if (totalChars > 28000) throw IOException("حجم فایل‌های انتخاب‌شده برای یک مرحله زیاد است؛ درخواست را محدودتر کن.")
+                    original[path] = fileJson
+                    filePayload.put(JSONObject().put("path", path).put("content", content))
+                }
+                val editPrompt = """
+تو مهندس ارشد اندروید هستی و باید درخواست را واقعاً در سورس پیاده‌سازی کنی.
+درخواست کاربر:
+$task
+
+قواعد:
+- فقط فایل‌های داده‌شده را تغییر بده؛ مسیر جدید یا فایل حذف‌شده نساز.
+- تمام محتوای کامل هر فایل تغییرکرده را برگردان، نه diff و نه توضیح.
+- کد Kotlin و Android را با نسخه‌ها و معماری موجود سازگار نگه دار.
+- قابلیت‌های نامرتبط را حذف یا بازنویسی نکن.
+- اسرار، توکن‌ها، کلید امضا و اطلاعات شخصی را وارد سورس نکن.
+- اگر تغییر امن یا قابل انجام نیست، changes را خالی بگذار و علت را در summary بنویس.
+- فقط JSON معتبر و بدون Markdown برگردان با این ساختار:
+{"summary":"توضیح کوتاه فارسی","changes":[{"path":"مسیر دقیق یکی از فایل‌های ورودی","content":"تمام متن کامل فایل"}]}
+
+فایل‌های فعلی:
+$filePayload
+""".trimIndent()
+                val proposal = extractJsonObject(agent.askOnline(editPrompt))
+                val changes = proposal.optJSONArray("changes") ?: throw IOException("پیشنهاد تغییر معتبر نیست.")
+                val proposed = mutableListOf<Pair<String, String>>()
+                for (i in 0 until changes.length()) {
+                    val item = changes.optJSONObject(i) ?: continue
+                    val path = item.optString("path")
+                    val content = item.optString("content")
+                    if (path !in original.keys || content.isBlank()) continue
+                    proposed.add(path to content)
+                }
+                if (proposed.isEmpty()) throw IOException(proposal.optString("summary").ifBlank { "مدل تغییر قابل اعمالی پیشنهاد نکرد." })
+                activity.runOnUiThread {
+                    if (activity.isFinishing) return@runOnUiThread
+                    val details = proposed.joinToString("\n") { "• ${it.first}  (${it.second.length} نویسه)" }
+                    AlertDialog.Builder(activity).setTitle("بازبینی تغییر پیشنهادی JARVIS")
+                        .setMessage("خلاصه: ${proposal.optString("summary")}\n\nفایل‌های تغییرکرده:\n$details\n\nبا تأیید تو، محتوای کامل این فایل‌ها روی شاخه main جایگزین و commit می‌شود. هیچ فایلی حذف نمی‌شود.")
+                        .setPositiveButton("تأیید و ثبت روی main") { _, _ ->
+                            status.text = "در حال ثبت تغییرهای تأییدشده روی main…"
+                            worker.execute {
+                                try {
+                                    for ((path, content) in proposed) {
+                                        val current = api.getContentObject(owner, repo, path)
+                                        api.updateFile(owner, repo, path, content, "JARVIS AI: implement requested change", current.optString("sha"))
+                                    }
+                                    activity.runOnUiThread { if (!activity.isFinishing) status.text = "تغییرهای تأییدشده با موفقیت روی main ثبت شدند: ${proposed.size} فایل. برای استفاده، نسخه جدید باید Build و نصب شود." }
+                                } catch (e: Exception) {
+                                    activity.runOnUiThread { if (!activity.isFinishing) status.text = "ثبت تغییر کامل نشد: ${safeMessage(e)}؛ ممکن است بعضی فایل‌ها ثبت شده باشند." }
+                                }
+                            }
+                        }
+                        .setNegativeButton("لغو؛ ثبت نکن", null)
+                        .show()
+                }
+            } catch (e: Exception) {
+                activity.runOnUiThread { if (!activity.isFinishing) status.text = "آماده‌سازی تغییر خودکار ناموفق بود: ${safeMessage(e)}" }
+            }
+        }
+    }
+
+    private fun extractJsonObject(raw: String): JSONObject {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) throw IOException("پاسخ مدل JSON معتبر ندارد.")
+        return try { JSONObject(raw.substring(start, end + 1)) }
+        catch (_: Exception) { throw IOException("پاسخ مدل ناقص یا JSON آن نامعتبر است.") }
     }
 
     /**
@@ -307,13 +461,20 @@ class JarvisGitHubSettings(private val activity: Activity) {
             }
         }
 
-        fun getContent(owner: String, repo: String, path: String): String {
+        fun getContentObject(owner: String, repo: String, path: String): JSONObject {
             val encoded = encodePath(path)
-            val json = get("/repos/$owner/$repo/contents/$encoded")
+            val json = get("/repos/$owner/$repo/contents/$encoded?ref=main")
             if (json.optString("type") != "file") throw IOException("مسیر انتخاب‌شده یک فایل معمولی نیست.")
+            return json
+        }
+
+        fun decodeContent(json: JSONObject): String {
             val encodedContent = json.optString("content").replace("\n", "")
             return String(Base64.decode(encodedContent, Base64.DEFAULT), Charsets.UTF_8)
         }
+
+        fun getContent(owner: String, repo: String, path: String): String =
+            decodeContent(getContentObject(owner, repo, path))
 
         fun updateFile(owner: String, repo: String, path: String, content: String, message: String) {
             val encoded = encodePath(path)
