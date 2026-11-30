@@ -33,7 +33,6 @@ class JarvisRoutineReceiver : BroadcastReceiver() {
         val open = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(JarvisRoutineStore.EXTRA_ROUTINE_ID, routine.id)
-            putExtra(JarvisRoutineStore.EXTRA_ROUTINE_COMMAND, routine.command)
         }
         val pending = PendingIntent.getActivity(
             context, routine.id.hashCode(), open,
