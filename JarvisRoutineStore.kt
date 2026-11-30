@@ -37,7 +37,13 @@ class JarvisRoutineStore(context: Context) {
         val items = all().toMutableList()
         items.add(routine)
         save(items)
-        schedule(routine)
+        try {
+            schedule(routine)
+        } catch (error: Exception) {
+            items.removeAll { it.id == routine.id }
+            save(items)
+            throw error
+        }
         return routine
     }
 
