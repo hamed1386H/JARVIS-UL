@@ -67,16 +67,23 @@ class JarvisProviderRouter(context: Context) {
         prefs.edit().putString("priority", ids.distinct().joinToString(",")).apply()
     }
 
-    fun configuredCount(): Int = providers.count { p ->
+    private fun isConfigured(p: Provider): Boolean =
         isEnabled(p.id) && endpoint(p.id).isNotBlank() && model(p.id).isNotBlank() &&
             (!p.needsKey || apiKey(p.id).isNotBlank())
+
+    fun configuredCount(): Int = providers.count { isConfigured(it) }
+    fun configuredRemoteCount(): Int = providers.count { it.id != "ollama" && isConfigured(it) }
+    fun isOllamaConfigured(): Boolean = isConfigured(provider("ollama"))
+
+    fun askOllama(userText: String): String {
+        require(isOllamaConfigured()) { "اتصال Ollama محلی فعال و پیکربندی نشده است." }
+        return request(provider("ollama"), userText)
     }
 
     fun ask(userText: String, allowFallback: Boolean = true): String {
         require(userText.isNotBlank()) { "پیام خالی است." }
         val candidates = priority().map { provider(it) }.filter { p ->
-            isEnabled(p.id) && endpoint(p.id).isNotBlank() && model(p.id).isNotBlank() &&
-                (!p.needsKey || apiKey(p.id).isNotBlank())
+            p.id != "ollama" && isConfigured(p)
         }
         if (candidates.isEmpty()) throw IllegalStateException("هیچ سرویس ابری فعال و پیکربندی‌شده‌ای وجود ندارد.")
         val failures = mutableListOf<String>()
@@ -94,8 +101,7 @@ class JarvisProviderRouter(context: Context) {
         require(imageBase64.length <= 2_100_000) { "تصویر برای ارسال بیش از حد بزرگ است." }
         val visionIds = setOf("openai", "claude", "gemini", "mistral", "openrouter", "together", "ollama", "custom")
         val candidates = priority().map { provider(it) }.filter { p ->
-            p.id in visionIds && isEnabled(p.id) && endpoint(p.id).isNotBlank() &&
-                model(p.id).isNotBlank() && (!p.needsKey || apiKey(p.id).isNotBlank())
+            p.id in visionIds && isConfigured(p)
         }
         if (candidates.isEmpty()) throw IllegalStateException("هیچ سرویس بینایی فعال نیست؛ Gemini، Claude، OpenAI یا یک مدل Ollama بینایی‌دار را پیکربندی کن.")
         val failures = mutableListOf<String>()
