@@ -132,6 +132,7 @@ class MusicPlaybackService : Service() {
 
     private fun stopMusic() {
         releasePlayer()
+        updateIslandStatus("متوقف", false)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
