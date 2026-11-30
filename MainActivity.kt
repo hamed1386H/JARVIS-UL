@@ -95,6 +95,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val memoryStore by lazy { JarvisMemoryStore(this) }
     private val featureToggleStore by lazy { FeatureToggleStore(this) }
     private val providerRouter by lazy { JarvisProviderRouter(this) }
+    private val taskPlanner by lazy { JarvisTaskPlanner(this) }
     private val agentCore by lazy { JarvisAgentCore(this) }
     private val selfRepair by lazy { SelfRepairEngine(this) }
     private val updateManager by lazy { JarvisUpdateManager(this) }
@@ -2307,6 +2308,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handleCommand(raw: String) {
         if (handleMemoryCommand(raw)) return
         if (handleScreenReadCommand(raw)) return
+        if (handleTaskControlCommand(raw)) return
         val q = normalize(raw).trim()
         if (q == normalize("تأیید اصلاحیه") || q == normalize("تایید اصلاحیه")) {
             approvePendingSelfRepair()
@@ -3096,6 +3098,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val cleaned = answer.replace(Regex("<think>[\\s\\S]*?</think>"), "").trim()
                 if (cleaned.isBlank()) throw IllegalStateException("پاسخ دستیار خالی بود.")
                 runOnUiThread {
+                    val plan = JarvisTaskPlanner.parseModelPlan(cleaned)
+                    if (plan != null) {
+                        if (plan.all { isAllowedAiCommand(it) }) confirmAiPlan(plan)
+                        else reply("برنامه پیشنهادی شامل مرحله‌ای خارج از فهرست امن JARVIS بود و اجرا نشد.")
+                    } else {
                     val action = parseAiAction(cleaned)
                     if (action != null) {
                         val command = action.optString("command", "").trim()
@@ -3116,10 +3123,76 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         status.text = if (onlineConfigured) "پاسخ دستیار آنلاین آماده شد" else "پاسخ محلی آماده شد"
                         speak(cleaned)
                     }
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread { reply("پاسخ‌گویی ناموفق بود: ${e.message ?: "خطای ناشناخته"}") }
             }
+        }
+    }
+
+
+    private fun confirmAiPlan(commands: List<String>) {
+        val message = commands.mapIndexed { index, command -> (index + 1).toString() + ". " + command }
+            .joinToString("\n")
+        AlertDialog.Builder(this)
+            .setTitle("تأیید برنامه چندمرحله‌ای JARVIS")
+            .setMessage("این برنامه اجرا خواهد شد:\n\n" + message +
+                "\n\nهر مرحله جداگانه اجرا می‌شود. برای رفتن به مرحله بعد، بگو «ادامه برنامه».")
+            .setPositiveButton("تأیید برنامه") { _, _ ->
+                try {
+                    taskPlanner.prepare(commands)
+                    executeCurrentPlannedStep()
+                } catch (e: Exception) {
+                    reply("ساخت برنامه ناموفق بود: " + (e.message ?: "خطای نامشخص"))
+                }
+            }
+            .setNegativeButton("لغو", null)
+            .show()
+    }
+
+    private fun handleTaskControlCommand(raw: String): Boolean {
+        val q = normalize(raw)
+        if (q.contains("توقف برنامه") || q.contains("مکث برنامه") || q.contains("فعلا متوقف کن")) {
+            if (taskPlanner.isActive()) {
+                taskPlanner.pause()
+                reply("برنامه متوقف شد. هر زمان گفتی «ادامه برنامه»، از همین مرحله ادامه می‌دهم.")
+            } else reply("برنامه فعالی برای توقف وجود ندارد.")
+            return true
+        }
+        if (q.contains("لغو برنامه") || q.contains("کنسل برنامه")) {
+            taskPlanner.cancel()
+            reply("برنامه چندمرحله‌ای لغو شد.")
+            return true
+        }
+        if (q.contains("ادامه برنامه") || q.contains("مرحله بعد")) {
+            if (!taskPlanner.isActive()) {
+                reply("برنامه در صف وجود ندارد.")
+            } else {
+                if (taskPlanner.isPaused()) taskPlanner.resume() else taskPlanner.next()
+                executeCurrentPlannedStep()
+            }
+            return true
+        }
+        return false
+    }
+
+    private fun executeCurrentPlannedStep() {
+        val step = taskPlanner.current()
+        if (step == null) {
+            if (taskPlanner.isActive()) {
+                taskPlanner.cancel()
+                reply("تمام مراحل برنامه انجام شد.")
+            } else reply("برنامه متوقف یا تمام شده است.")
+            return
+        }
+        val index = taskPlanner.currentIndex() + 1
+        val total = taskPlanner.totalSteps()
+        addLog("JARVIS", "اجرای مرحله " + index + " از " + total + ": " + step.command)
+        status.text = "مرحله " + index + " از " + total + ": " + step.command
+        handleCommand(step.command)
+        if (taskPlanner.isActive()) {
+            status.text = "مرحله " + index + " ارسال شد. برای مرحله بعد بگو «ادامه برنامه»؛ برای توقف بگو «توقف برنامه»."
         }
     }
 
