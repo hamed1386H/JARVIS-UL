@@ -2,8 +2,8 @@ name: JARVIS full self-build 1.8.4
 
 on:
   push:
-    branches: [ 'feature/self-build-1.8.1', 'fix/1.8.4-command-routing-chat-scroll', 'fix/1.8.3-chat-text-input', 'fix/1.8.4-chat-ime-focus', 'jarvis-repair-*' ]
-    paths: [ '.github/workflows/self-build.yml', 'MainActivity.kt', 'SelfRepairEngine.kt', 'JarvisUpdateManager.kt', 'update_file_paths.xml' ]
+    branches: [ 'feature/self-build-1.8.1', 'fix/1.8.4-command-routing-chat-scroll', 'fix/1.8.3-chat-text-input', 'fix/1.8.4-chat-ime-focus', 'feature/opendroid-dynamic-island-foundation', 'jarvis-repair-*' ]
+    paths: [ '.github/workflows/self-build.yml', 'MainActivity.kt', 'SelfRepairEngine.kt', 'JarvisUpdateManager.kt', 'FeatureToggleStore.kt', 'DynamicIslandService.kt', 'DynamicIslandSettingsActivity.kt', 'DynamicIslandBootReceiver.kt', 'AndroidManifest.xml', 'update_file_paths.xml' ]
   workflow_dispatch:
     inputs:
       rebuild_reason:
@@ -52,6 +52,10 @@ jobs:
           install -D JarvisAgentCore.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisAgentCore.kt"
           install -D JarvisOrbView.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisOrbView.kt"
           install -D SelfRepairEngine.kt "$ROOT/app/src/main/java/com/chtai/assistant/SelfRepairEngine.kt"
+          install -D FeatureToggleStore.kt "$ROOT/app/src/main/java/com/chtai/assistant/FeatureToggleStore.kt"
+          install -D DynamicIslandService.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandService.kt"
+          install -D DynamicIslandSettingsActivity.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandSettingsActivity.kt"
+          install -D DynamicIslandBootReceiver.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandBootReceiver.kt"
           install -D JarvisUpdateManager.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisUpdateManager.kt"
           install -D update_file_paths.xml "$ROOT/app/src/main/res/xml/jarvis_update_file_paths.xml"
           install -D WakeWordService.kt "$ROOT/app/src/main/java/com/chtai/assistant/WakeWordService.kt"
@@ -73,7 +77,10 @@ jobs:
             '    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
             '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
             '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
-            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />'
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
+            '    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />',
+            '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+            '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />'
           ]
           import re
           root = re.search(r'<manifest\b[^>]*>', s, flags=re.S)
@@ -89,6 +96,16 @@ jobs:
             s = s.replace('</application>', provider + '</application>')
           if 'MusicPlaybackService' not in s:
             s = s.replace('</application>', '        <service android:name=".MusicPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback" />\n    </application>')
+          if 'android:name=".DynamicIslandService"' not in s:
+            dynamic_block = """        <service android:name=".DynamicIslandService" android:exported="false" android:foregroundServiceType="specialUse">
+                      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Persistent user-controlled JARVIS floating assistant controls" />
+                  </service>
+                  <activity android:name=".DynamicIslandSettingsActivity" android:exported="false" />
+                  <receiver android:name=".DynamicIslandBootReceiver" android:enabled="true" android:exported="true">
+                      <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+                  </receiver>
+          """
+            s = s.replace('</application>', dynamic_block + '</application>')
           p.write_text(s)
           PY
           test -s "$ROOT/app/src/main/java/com/chtai/assistant/MainActivity.kt"
