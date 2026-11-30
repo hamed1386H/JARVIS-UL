@@ -2152,6 +2152,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
 
+
+    private fun handleTypeTextCommand(raw: String): Boolean {
+        val first = Regex("""(?:متن|این متن)\s*[:：]?\s*(.+?)\s*(?:را|رو)\s*تایپ کن""").find(raw)
+        val second = Regex("""(?:در صفحه|اینجا|در کادر)\s*بنویس\s*[:：]?\s*(.+)$""").find(raw)
+        val textToType = (first?.groupValues?.get(1) ?: second?.groupValues?.get(1))?.trim()
+        if (textToType.isNullOrBlank()) return false
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.SCREEN_VISION)) {
+            reply("بینایی و کنترل متن صفحه خاموش است.")
+            return true
+        }
+        if (!JarvisScreenVisionService.isEnabled(this)) {
+            reply("برای تایپ در برنامه‌ها باید دسترسی Accessibility را برای JARVIS فعال کنی.")
+            try { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (_: Exception) { }
+            return true
+        }
+        AlertDialog.Builder(this)
+            .setTitle("تأیید تایپ متن")
+            .setMessage("این متن فقط در فیلد فعال و غیررمز عبور وارد شود؟\n\n" + textToType.take(1000))
+            .setPositiveButton("تأیید و تایپ") { _, _ ->
+                val success = JarvisScreenVisionService.typeTextInFocusedField(textToType)
+                reply(if (success) "متن در فیلد فعال وارد شد؛ ارسال یا ثبت آن را خودت انجام بده."
+                    else "فیلد متنی فعال پیدا نشد یا برنامه اجازه تایپ نداد.")
+            }
+            .setNegativeButton("لغو", null)
+            .show()
+        return true
+    }
+
     private fun handleScreenReadCommand(raw: String): Boolean {
         val q = normalize(raw)
         val imageRequested = listOf("عکس صفحه", "تصویر صفحه", "اسکرین شات", "از صفحه عکس بگیر",
@@ -2372,6 +2400,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handleCommand(raw: String) {
         if (handleMemoryCommand(raw)) return
         if (handleScreenReadCommand(raw)) return
+        if (handleTypeTextCommand(raw)) return
         if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.MULTI_STEP_AGENT) && handleTaskControlCommand(raw)) return
         val q = normalize(raw).trim()
         if (q == normalize("تأیید اصلاحیه") || q == normalize("تایید اصلاحیه")) {
@@ -3293,6 +3322,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             q.contains("مزاحم نشو") || q.contains("عدم مزاحمت") -> true
             q.contains("تنظیمات باتری") || q == "باتری" || q == "تنظیمات" -> true
             q.contains("فهرست برنامه") || q.contains("برنامه ها") -> true
+            q.contains("تایپ کن") && q.length <= 160 -> true
             q.endsWith("را باز کن") || q.endsWith("رو باز کن") || q.startsWith("باز کن ") || q.startsWith("بازکن ") -> true
             else -> false
         }
