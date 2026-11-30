@@ -83,7 +83,11 @@ class JarvisRoutineStore(context: Context) {
 
     private fun cancelAlarm(id: String) {
         val alarm = app.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarm.cancel(pendingIntent(id, PendingIntent.FLAG_NO_CREATE))
+        val intent = Intent(app, JarvisRoutineReceiver::class.java).setAction(ACTION_FIRE)
+        val flags = PendingIntent.FLAG_NO_CREATE or
+            if (android.os.Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0
+        val existing = PendingIntent.getBroadcast(app, id.hashCode(), intent, flags)
+        if (existing != null) alarm.cancel(existing)
     }
 
     private fun pendingIntent(id: String, flag: Int): PendingIntent {
