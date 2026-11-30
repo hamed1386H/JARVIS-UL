@@ -152,6 +152,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onNewIntent(intent)
         if (intent != null) setIntent(intent)
         if (intent != null) consumeSharedContent(intent)
+        if (activityVisible) consumeRoutineIntent(intent)
         // If this Activity is being brought forward from the background, defer handling
         // until onResume so the UI and microphone permission state are ready.
         if (activityVisible) consumeWakeIntent(intent)
@@ -1352,6 +1353,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onResume() {
         super.onResume()
         activityVisible = true
+        consumeRoutineIntent(intent)
+        if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION)) {
+            try { JarvisRoutineStore(this).rescheduleAll() } catch (e: Exception) {
+                addLog("روتین", "بازیابی یادآورها ناموفق بود: " + (e.message ?: "خطای نامشخص"))
+            }
+        }
         updatePermissionStatus()
         scanGrantedDownloadFolder()
         if (!wakeReceiverRegistered) {
