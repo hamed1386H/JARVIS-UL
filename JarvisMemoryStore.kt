@@ -83,25 +83,20 @@ class JarvisMemoryStore(context: Context) {
     private fun readPersistent(): List<Entry> {
         val encoded = prefs.getString(KEY_DATA, "").orEmpty()
         if (encoded.isBlank()) return emptyList()
-        return try {
-            val plain = decrypt(encoded)
-            val array = JSONArray(plain)
-            buildList {
-                for (i in 0 until array.length()) {
-                    val item = array.optJSONObject(i) ?: continue
-                    val layer = Layer.values().firstOrNull { it.key == item.optString("layer") } ?: continue
-                    if (layer == Layer.WORKING) continue
-                    add(Entry(
-                        item.optString("id"),
-                        layer,
-                        item.optString("text"),
-                        item.optLong("createdAt")
-                    ))
-                }
+        val plain = decrypt(encoded)
+        val array = JSONArray(plain)
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                val layer = Layer.values().firstOrNull { it.key == item.optString("layer") } ?: continue
+                if (layer == Layer.WORKING) continue
+                add(Entry(
+                    item.optString("id"),
+                    layer,
+                    item.optString("text"),
+                    item.optLong("createdAt")
+                ))
             }
-        } catch (_: Exception) {
-            // Corrupt or undecryptable data is never silently overwritten.
-            emptyList()
         }
     }
 
