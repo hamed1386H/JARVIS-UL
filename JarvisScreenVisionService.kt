@@ -57,17 +57,14 @@ class JarvisScreenVisionService : AccessibilityService() {
 
     private fun collect(node: AccessibilityNodeInfo, out: MutableList<String>, depth: Int) {
         if (depth > 18 || out.size >= 140 || node.isPassword) return
-        val isPassword = node.isPassword
-        if (!isPassword) {
-            val text = node.text?.toString()?.trim().orEmpty()
-            val description = node.contentDescription?.toString()?.trim().orEmpty()
-            val label = when {
-                text.isNotBlank() -> text
-                description.isNotBlank() -> description
-                else -> ""
-            }
-            if (label.isNotBlank()) out.add(label.take(160))
+        val text = node.text?.toString()?.trim().orEmpty()
+        val description = node.contentDescription?.toString()?.trim().orEmpty()
+        val label = when {
+            text.isNotBlank() -> text
+            description.isNotBlank() -> description
+            else -> ""
         }
+        if (label.isNotBlank()) out.add(label.take(160))
         for (i in 0 until node.childCount) {
             val child = try { node.getChild(i) } catch (_: Exception) { null } ?: continue
             try { collect(child, out, depth + 1) } finally {
