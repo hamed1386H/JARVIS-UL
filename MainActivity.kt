@@ -3723,6 +3723,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun handleTaskControlCommand(raw: String): Boolean {
         val q = normalize(raw)
+        if (q.contains("وضعیت برنامه") || q.contains("چند مرحله") || q.contains("مرحله فعلی")) {
+            if (!taskPlanner.isActive()) {
+                reply("برنامه چندمرحله‌ای فعالی در صف نیست.")
+            } else {
+                val index = taskPlanner.currentIndex() + 1
+                val total = taskPlanner.totalSteps()
+                val state = if (taskPlanner.isPaused()) "متوقف" else "در انتظار فرمان مرحله بعد"
+                reply("وضعیت برنامه: مرحله $index از $total؛ $state. برای ادامه بگو «ادامه برنامه».")
+            }
+            return true
+        }
+        if (q.contains("از این مرحله بگذر") || q.contains("این مرحله را رد کن") || q.contains("مرحله را رد کن")) {
+            if (!taskPlanner.isActive()) {
+                reply("برنامه‌ای برای ردکردن مرحله وجود ندارد.")
+            } else {
+                if (taskPlanner.isPaused()) taskPlanner.resume()
+                taskPlanner.next()
+                executeCurrentPlannedStep()
+            }
+            return true
+        }
         if (q.contains("توقف برنامه") || q.contains("مکث برنامه") || q.contains("فعلا متوقف کن")) {
             if (taskPlanner.isActive()) {
                 taskPlanner.pause()
