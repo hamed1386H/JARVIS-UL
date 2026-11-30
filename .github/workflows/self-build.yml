@@ -113,7 +113,7 @@ jobs:
             s = s.replace('</application>', dynamic_block + '</application>')
           # Register an explicit Android share target for Read & Remember.
           if 'android.intent.action.SEND' not in s:
-            activity = re.search(r'(<activity\\b[^>]*android:name="\\.MainActivity"[^>]*>)([\\s\\S]*?)(</activity>)', s)
+            activity = re.search(r'(<activity\b[^>]*android:name="\.MainActivity"[^>]*>)([\s\S]*?)(</activity>)', s)
             if not activity:
               raise SystemExit('MainActivity declaration not found for share target')
             share_filter = """\n            <intent-filter>
