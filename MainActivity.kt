@@ -475,6 +475,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
+            "نمایشگر شناور" to arrayOf("تنظیمات کامل Dynamic Island"),
             "خودساز و خودارتقایی" to arrayOf("ورود به مرکز برنامه‌نویسی و خودترمیم JARVIS")
         )
         val actions = arrayOf(
@@ -483,6 +484,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
             arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() }),
+            arrayOf<() -> Unit>({ startActivity(Intent(this, DynamicIslandSettingsActivity::class.java)) }),
             arrayOf<() -> Unit>({ showSelfRepairConsole() })
         )
         val scroll = ScrollView(this).apply {
@@ -2727,7 +2729,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .show()
     }
 
-    private fun reply(message: String) { status.text = message; addLog("JARVIS", message); speak(message) }
+    private fun reply(message: String) {
+        status.text = message
+        addLog("JARVIS", message)
+        try {
+            val islandPrefs = getSharedPreferences(DynamicIslandService.PREFS, Context.MODE_PRIVATE)
+            if (islandPrefs.getBoolean(DynamicIslandService.KEY_ENABLED, false)) {
+                val update = Intent(this, DynamicIslandService::class.java)
+                    .setAction(DynamicIslandService.ACTION_UPDATE)
+                    .putExtra(DynamicIslandService.EXTRA_MESSAGE, message)
+                ContextCompat.startForegroundService(this, update)
+            }
+        } catch (_: Exception) { }
+        speak(message)
+    }
     private fun speak(message: String) {
         if (!::tts.isInitialized) {
             pendingSpeech = message
