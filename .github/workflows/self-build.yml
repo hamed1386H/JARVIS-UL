@@ -62,6 +62,8 @@ jobs:
           install -D JarvisProviderRouter.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisProviderRouter.kt"
           install -D JarvisScreenVisionService.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisScreenVisionService.kt"
           install -D JarvisTaskPlanner.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisTaskPlanner.kt"
+          install -D JarvisRoutineStore.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisRoutineStore.kt"
+          install -D JarvisRoutineReceiver.kt "$ROOT/app/src/main/java/com/chtai/assistant/JarvisRoutineReceiver.kt"
           install -D DynamicIslandService.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandService.kt"
           install -D DynamicIslandSettingsActivity.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandSettingsActivity.kt"
           install -D DynamicIslandBootReceiver.kt "$ROOT/app/src/main/java/com/chtai/assistant/DynamicIslandBootReceiver.kt"
@@ -189,6 +191,13 @@ jobs:
                   </receiver>
           """
             s = s.replace('</application>', dynamic_block + '</application>')
+          if 'android:name=".JarvisRoutineReceiver"' not in s:
+            routine_block = """        <receiver android:name=".JarvisRoutineReceiver" android:enabled="true" android:exported="false">
+                <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+                <intent-filter><action android:name="com.chtai.assistant.ROUTINE_FIRE" /></intent-filter>
+            </receiver>
+          """
+            s = s.replace('</application>', routine_block + '</application>')
           if 'android:name=".JarvisScreenVisionService"' not in s:
             vision_block = """        <service android:name=".JarvisScreenVisionService"
                     android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
