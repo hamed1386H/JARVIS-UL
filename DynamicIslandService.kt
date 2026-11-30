@@ -1,0 +1,251 @@
+package com.chtai.assistant
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.TextView
+import androidx.core.app.NotificationCompat
+
+/**
+ * Persistent, user-controlled floating JARVIS status pill.
+ * The service is started only after the user enables it and grants overlay access.
+ */
+class DynamicIslandService : Service() {
+    private val channelId = "jarvis_dynamic_island"
+    private val notificationId = 7810
+    private val prefs by lazy { getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    private var windowManager: WindowManager? = null
+    private var islandView: TextView? = null
+    private var layoutParams: WindowManager.LayoutParams? = null
+    private var expanded = false
+    private var currentMessage = "آماده‌به‌کار"
+    private var dragStartX = 0f
+    private var dragStartY = 0f
+    private var initialX = 0
+    private var initialY = 0
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                prefs.edit().putBoolean(KEY_ENABLED, false).apply()
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_UPDATE -> {
+                currentMessage = intent.getStringExtra(EXTRA_MESSAGE)?.take(180)
+                    ?.ifBlank { currentMessage } ?: currentMessage
+            }
+        }
+
+        startAsForeground()
+        if (!prefs.getBoolean(KEY_ENABLED, false) || !Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        ensureOverlay()
+        renderOverlay()
+        return START_STICKY
+    }
+
+    private fun startAsForeground() {
+        val openIntent = Intent(this, DynamicIslandSettingsActivity::class.java)
+        val openPending = PendingIntent.getActivity(
+            this, 7811, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val stopIntent = Intent(this, DynamicIslandService::class.java).setAction(ACTION_STOP)
+        val stopPending = PendingIntent.getService(
+            this, 7812, stopIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification: Notification = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("JARVIS Dynamic Island")
+            .setContentText("جزیره شناور فعال است؛ برای تنظیمات لمس کن")
+            .setContentIntent(openPending)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(android.R.drawable.ic_media_pause, "خاموش کردن", stopPending)
+            .build()
+
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(
+                notificationId,
+                notification,
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(notificationId, notification)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(
+                channelId, "جزیره شناور JARVIS", NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "اعلان دائمی برای کنترل جزیره شناور JARVIS"
+                setShowBadge(false)
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun ensureOverlay() {
+        if (islandView != null || !Settings.canDrawOverlays(this)) return
+        val view = TextView(this).apply {
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            maxWidth = dp(340)
+            minWidth = dp(142)
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            elevation = dp(12).toFloat()
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(28).toFloat()
+                setColor(Color.rgb(8, 10, 20))
+                setStroke(dp(1), Color.rgb(0, 220, 150))
+            }
+            setOnClickListener {
+                expanded = !expanded
+                renderOverlay()
+            }
+            setOnLongClickListener {
+                val stop = Intent(this@DynamicIslandService, DynamicIslandService::class.java)
+                    .setAction(ACTION_STOP)
+                startService(stop)
+                true
+            }
+            setOnTouchListener { _, event ->
+                if (!prefs.getBoolean(KEY_DRAG, true)) return@setOnTouchListener false
+                val params = layoutParams ?: return@setOnTouchListener false
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        dragStartX = event.rawX
+                        dragStartY = event.rawY
+                        initialX = params.x
+                        initialY = params.y
+                        false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - dragStartX).toInt()
+                        val dy = (event.rawY - dragStartY).toInt()
+                        if (kotlin.math.abs(dx) > dp(5) || kotlin.math.abs(dy) > dp(5)) {
+                            params.x = initialX + dx
+                            params.y = (initialY + dy).coerceAtLeast(dp(4))
+                            try { windowManager?.updateViewLayout(this, params) } catch (_: Exception) { }
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            }
+        }
+        val type = if (Build.VERSION.SDK_INT >= 26)
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        else
+            @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = dp(8)
+        }
+        try {
+            windowManager?.addView(view, params)
+            islandView = view
+            layoutParams = params
+        } catch (_: Exception) {
+            islandView = null
+            layoutParams = null
+            stopSelf()
+        }
+    }
+
+    private fun renderOverlay() {
+        val view = islandView ?: return
+        val showText = prefs.getBoolean(KEY_SHOW_TEXT, true)
+        val parts = mutableListOf("JARVIS")
+        if (prefs.getBoolean(KEY_SHOW_AI, true)) parts.add("هوش آماده")
+        if (prefs.getBoolean(KEY_SHOW_MUSIC, true)) parts.add("موسیقی")
+        if (prefs.getBoolean(KEY_SHOW_DOWNLOADS, true)) parts.add("دانلود")
+        val summary = parts.joinToString("  •  ")
+        view.text = if (!expanded) {
+            if (showText) "●  $summary" else "●  JARVIS"
+        } else {
+            buildString {
+                append("●  JARVIS")
+                if (showText) append("\n").append(currentMessage)
+                if (prefs.getBoolean(KEY_SHOW_WAVE, true)) append("\n").append("〰  در انتظار فرمان")
+                if (prefs.getBoolean(KEY_SHOW_AI, true)) append("\n").append("هوش محلی / آنلاین")
+                if (prefs.getBoolean(KEY_SHOW_MUSIC, true)) append("\n").append("کنترل موسیقی با لمس")
+            }
+        }
+        val size = if (prefs.getBoolean(KEY_LARGE, false)) 16f else 12f
+        view.textSize = size
+        view.setPadding(
+            dp(if (prefs.getBoolean(KEY_LARGE, false)) 22 else 18),
+            dp(if (prefs.getBoolean(KEY_LARGE, false)) 14 else 10),
+            dp(if (prefs.getBoolean(KEY_LARGE, false)) 22 else 18),
+            dp(if (prefs.getBoolean(KEY_LARGE, false)) 14 else 10)
+        )
+        view.alpha = if (prefs.getBoolean(KEY_DIM, false)) 0.78f else 1f
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    override fun onDestroy() {
+        try {
+            islandView?.let { windowManager?.removeView(it) }
+        } catch (_: Exception) { }
+        islandView = null
+        layoutParams = null
+        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val PREFS = "jarvis_dynamic_island"
+        const val KEY_ENABLED = "enabled"
+        const val KEY_AUTO_START = "auto_start"
+        const val KEY_SHOW_TEXT = "show_text"
+        const val KEY_SHOW_WAVE = "show_wave"
+        const val KEY_SHOW_MUSIC = "show_music"
+        const val KEY_SHOW_DOWNLOADS = "show_downloads"
+        const val KEY_SHOW_AI = "show_ai"
+        const val KEY_DRAG = "drag_enabled"
+        const val KEY_LARGE = "large_mode"
+        const val KEY_DIM = "dim_mode"
+        const val ACTION_START = "com.chtai.assistant.DYNAMIC_ISLAND_START"
+        const val ACTION_STOP = "com.chtai.assistant.DYNAMIC_ISLAND_STOP"
+        const val ACTION_UPDATE = "com.chtai.assistant.DYNAMIC_ISLAND_UPDATE"
+        const val EXTRA_MESSAGE = "message"
+    }
+}
