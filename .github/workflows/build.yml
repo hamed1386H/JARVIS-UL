@@ -48,6 +48,17 @@ jobs:
           test -s WakeWordService.kt
           test -s MusicPlaybackService.kt
           test -s .github/workflows/build.yml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse("AndroidManifest.xml").getroot()
+          ns = "{http://schemas.android.com/apk/res/android}"
+          permissions = {node.attrib.get(ns + "name") for node in root.findall("uses-permission")}
+          required = {"android.permission.SEND_SMS", "android.permission.RECEIVE_SMS", "android.permission.CALL_PHONE"}
+          assert required.issubset(permissions), "Required user-granted communication permissions are missing"
+          app = root.find("application")
+          assert app is not None and any(x.attrib.get(ns + "name") == ".IncomingSmsReceiver" for x in app.findall("receiver")), "SMS receiver is not registered"
+          print("Manifest XML and communication declarations are valid.")
+          PY
           echo "Source inputs are present. APK packaging was not started."
 
   build:
@@ -121,6 +132,8 @@ jobs:
               s = s.replace('<manifest', '<manifest', 1)
               s = s.replace('>', '>' + chr(10) + '    <uses-permission android:name="android.permission.INTERNET" />', 1)
               p.write_text(s)
+          # Persist service/receiver changes even when no queries or INTERNET permission needed patching.
+          p.write_text(s)
           # Add the GitHub entry to the existing settings UI without disturbing other settings.
           main = Path('jarvis-source/app/src/main/java/com/chtai/assistant/MainActivity.kt')
           m = main.read_text()
