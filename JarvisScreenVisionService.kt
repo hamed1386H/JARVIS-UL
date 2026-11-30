@@ -31,7 +31,9 @@ class JarvisScreenVisionService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || event.packageName?.toString() == packageName) return
+        if (event == null) return
+        if (event.packageName?.toString() != packageName) lastExternalWindowId = event.windowId
+        if (event.packageName?.toString() == packageName) return
         captureCurrentWindow()
     }
 
@@ -152,7 +154,15 @@ class JarvisScreenVisionService : AccessibilityService() {
             if (text.isBlank() || text.length > 2000) return false
             val service = instance ?: return false
             if (!FeatureToggleStore(service).isEnabled(FeatureToggleStore.Feature.SCREEN_VISION)) return false
-            val root = service.rootInActiveWindow ?: return false
+            val externalWindow = service.windows.firstOrNull { it.id == service.lastExternalWindowId }
+                ?: service.windows.firstOrNull { window ->
+                    try { window.root?.packageName?.toString() != service.packageName } catch (_: Exception) { false }
+                }
+            val root = externalWindow?.root ?: service.rootInActiveWindow ?: return false
+            if (root.packageName?.toString() == service.packageName) {
+                try { root.recycle() } catch (_: Exception) { }
+                return false
+            }
             try {
                 val target = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
                 try {
