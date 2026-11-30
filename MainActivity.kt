@@ -629,6 +629,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addToggle("نمایش وضعیت دانلود در جزیره", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.DOWNLOAD_STATUS))
         })
+        addToggle("عامل اجرای چندمرحله‌ای", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MULTI_STEP_AGENT) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.MULTI_STEP_AGENT, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MULTI_STEP_AGENT))
+        })
+        addToggle("اتصال و خودترمیم GitHub", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.GITHUB_AGENT) }, {
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.GITHUB_AGENT, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.GITHUB_AGENT))
+        })
         addToggle("کنترل موسیقی", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL) }, {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MUSIC_CONTROL))
         })
@@ -680,6 +686,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
 
     private fun showSelfRepairConsole() {
+        if (!featureToggleStore.isEnabled(FeatureToggleStore.Feature.GITHUB_AGENT)) {
+            reply("اتصال و خودترمیم GitHub خاموش است؛ آن را از مرکز کنترل روشن کن.")
+            return
+        }
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(4))
@@ -2310,7 +2320,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handleCommand(raw: String) {
         if (handleMemoryCommand(raw)) return
         if (handleScreenReadCommand(raw)) return
-        if (handleTaskControlCommand(raw)) return
+        if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.MULTI_STEP_AGENT) && handleTaskControlCommand(raw)) return
         val q = normalize(raw).trim()
         if (q == normalize("تأیید اصلاحیه") || q == normalize("تایید اصلاحیه")) {
             approvePendingSelfRepair()
@@ -3100,7 +3110,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val cleaned = answer.replace(Regex("<think>[\\s\\S]*?</think>"), "").trim()
                 if (cleaned.isBlank()) throw IllegalStateException("پاسخ دستیار خالی بود.")
                 runOnUiThread {
-                    val plan = JarvisTaskPlanner.parseModelPlan(cleaned)
+                    val plan = if (featureToggleStore.isEnabled(FeatureToggleStore.Feature.MULTI_STEP_AGENT)) JarvisTaskPlanner.parseModelPlan(cleaned) else null
                     if (plan != null) {
                         if (plan.all { isAllowedAiCommand(it) }) confirmAiPlan(plan)
                         else reply("برنامه پیشنهادی شامل مرحله‌ای خارج از فهرست امن JARVIS بود و اجرا نشد.")
