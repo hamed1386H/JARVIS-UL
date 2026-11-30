@@ -765,7 +765,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         val routines = try { JarvisRoutineStore(this).all() } catch (e: Exception) {
-            reply("خواندن روتین‌ها ناموفق بود: \${e.message ?: "خطای نامشخص"}")
+            reply("خواندن روتین‌ها ناموفق بود: ${e.message ?: "خطای نامشخص"}")
             return
         }
         val panel = LinearLayout(this).apply {
@@ -789,7 +789,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             val time = "%02d:%02d".format(Locale.ROOT, routine.hour, routine.minute)
             row.addView(TextView(this).apply {
-                text = "$time  •  \${routine.command}"
+                text = "$time  •  ${routine.command}"
                 setTextColor(Color.WHITE)
                 textSize = 12f
             }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -807,7 +807,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 reply("روتین حذف شد.")
                                 showRoutineCenter()
                             } catch (e: Exception) {
-                                reply("حذف روتین ناموفق بود: \${e.message ?: "خطا"}")
+                                reply("حذف روتین ناموفق بود: ${e.message ?: "خطا"}")
                             }
                         }.show()
                 }
