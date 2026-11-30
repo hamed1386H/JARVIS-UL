@@ -2393,7 +2393,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val answer = if (onlineConfigured) {
                     try {
                         agentCore.askOnline(
-                            "تاریخچه کوتاه گفتگو:\\n$historyText\\nپیام جدید کاربر:\\n${prompt.take(4000)}"
+                            prompt.take(4000),
+                            history = conversation
                         ).trim()
                     } catch (onlineError: Exception) {
                         if (!localEnabled || !localAi.isLoaded()) throw onlineError
