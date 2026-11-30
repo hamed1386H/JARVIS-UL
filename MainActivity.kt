@@ -720,7 +720,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             featureToggleStore.setEnabled(FeatureToggleStore.Feature.MEMORY_SENSITIVE, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.MEMORY_SENSITIVE))
         })
         addToggle("روتین‌های روزانه و یادآورها", { featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION) }, {
-            featureToggleStore.setEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION, !featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION))
+            val next = !featureToggleStore.isEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION)
+            featureToggleStore.setEnabled(FeatureToggleStore.Feature.ROUTINE_AUTOMATION, next)
+            try {
+                if (next) JarvisRoutineStore(this).rescheduleAll()
+                else JarvisRoutineStore(this).cancelAllAlarms()
+            } catch (e: Exception) {
+                reply("به‌روزرسانی زمان‌بندی روتین‌ها ناموفق بود: " + (e.message ?: "خطای نامشخص"))
+            }
         })
         val routineButton = Button(this).apply {
             text = "مدیریت روتین‌های روزانه"
