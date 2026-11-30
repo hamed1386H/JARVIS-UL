@@ -1,15 +1,18 @@
 name: JARVIS full self-build 1.8.4
 
 on:
-  push:
-    branches: [ 'feature/self-build-1.8.1', 'fix/1.8.4-command-routing-chat-scroll', 'fix/1.8.3-chat-text-input', 'fix/1.8.4-chat-ime-focus', 'feature/opendroid-dynamic-island-foundation', 'jarvis-repair-*' ]
-    paths: [ '.github/workflows/self-build.yml', 'MainActivity.kt', 'SelfRepairEngine.kt', 'JarvisUpdateManager.kt', 'FeatureToggleStore.kt', 'DynamicIslandService.kt', 'DynamicIslandSettingsActivity.kt', 'DynamicIslandBootReceiver.kt', 'AndroidManifest.xml', 'update_file_paths.xml' ]
+  # APK builds are deliberately gated until every agreed feature is implemented and reviewed.
   workflow_dispatch:
     inputs:
+      full_completion_approved:
+        description: "Set true only after all agreed features are implemented, tested, and explicitly approved."
+        required: true
+        type: boolean
+        default: false
       rebuild_reason:
         description: "Reason for rebuilding JARVIS"
         required: false
-        default: "Full clean-room rebuild requested by JARVIS"
+        default: "Full clean-room rebuild after feature completion"
 
 permissions:
   contents: write
@@ -20,6 +23,7 @@ concurrency:
 
 jobs:
   rebuild:
+    if: inputs.full_completion_approved == true
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
