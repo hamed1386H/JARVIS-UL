@@ -53,6 +53,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val whisperLoadActive = java.util.concurrent.atomic.AtomicBoolean(false)
     private lateinit var log: TextView
     private lateinit var chatScroll: ScrollView
+    private lateinit var homeRoot: View
+    private lateinit var fullChatRoot: LinearLayout
+    private lateinit var fullChatLog: TextView
+    private lateinit var fullChatScroll: ScrollView
+    private lateinit var fullChatInput: EditText
     private lateinit var input: EditText
     private lateinit var tts: TextToSpeech
     private var speechRecognizer: SpeechRecognizer? = null
@@ -267,6 +272,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chatHeader.addView(TextView(this).apply {
             text = "گفتگوی JARVIS"; textSize = 12f; setTextColor(Color.rgb(203, 194, 235)); typeface = Typeface.DEFAULT_BOLD
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        chatHeader.addView(actionButton("تمام‌صفحه", "باز کردن گفتگوی مستقل تمام‌صفحه") { showFullScreenChat() }, LinearLayout.LayoutParams(dp(84), dp(36)))
         chatShell.addView(chatHeader)
         val divider = View(this).apply { setBackgroundColor(Color.rgb(47, 37, 78)) }
         chatShell.addView(divider, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(7); bottomMargin = dp(5) })
@@ -330,6 +336,86 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val bottomControls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         bottomControls.addView(actionButton("🎙", "شروع یا توقف گفتگوی زنده") { toggleLiveMode() }, LinearLayout.LayoutParams(-1, dp(52)))
         setContentView(root)
+        homeRoot = root
+        buildFullScreenChat()
+    }
+
+    private fun buildFullScreenChat() {
+        fullChatRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(12), dp(12), dp(10))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(2, 2, 10), Color.rgb(8, 5, 22), Color.rgb(1, 3, 12))
+            )
+        }
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = glass(Color.argb(232, 12, 10, 31), Color.rgb(74, 72, 145), 18)
+            setPadding(dp(7), dp(6), dp(7), dp(6))
+        }
+        header.addView(actionButton("‹", "بازگشت به صفحه اصلی") { showHomeScreen() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        header.addView(TextView(this).apply {
+            text = "گفتگوی JARVIS"; textSize = 17f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER; setTextColor(Color.rgb(248, 247, 255))
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        header.addView(actionButton("⌂", "صفحه اصلی") { showHomeScreen() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        fullChatRoot.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
+        fullChatLog = TextView(this).apply {
+            text = log.text; textSize = 15f; setLineSpacing(dp(4).toFloat(), 1.02f)
+            setTextColor(Color.rgb(239, 237, 250)); setPadding(dp(8), dp(8), dp(8), dp(8))
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+        }
+        fullChatScroll = ScrollView(this).apply {
+            isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = true
+            addView(fullChatLog); background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 20)
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+        }
+        fullChatRoot.addView(fullChatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10); bottomMargin = dp(10) })
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
+            background = glass(Color.rgb(10, 8, 24), Color.rgb(108, 66, 185), 22); setPadding(dp(8), dp(5), dp(7), dp(5))
+        }
+        fullChatInput = EditText(this).apply {
+            hint = "پیامت را برای JARVIS بنویس…"; setHintTextColor(Color.rgb(130, 128, 160))
+            setTextColor(Color.WHITE); textSize = 14f; setSingleLine(true); setPadding(dp(8), dp(8), dp(8), dp(8))
+            setBackgroundColor(Color.TRANSPARENT); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+        }
+        composer.addView(fullChatInput, LinearLayout.LayoutParams(0, -2, 1f))
+        composer.addView(actionButton("➤", "ارسال پیام") { sendFullChatMessage() }, LinearLayout.LayoutParams(dp(50), dp(48)))
+        fullChatRoot.addView(composer, LinearLayout.LayoutParams(-1, -2))
+        fullChatInput.setOnEditorActionListener { _, actionId, event ->
+            val send = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
+                (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN)
+            if (send) { sendFullChatMessage(); true } else false
+        }
+    }
+
+    private fun showFullScreenChat() {
+        setContentView(fullChatRoot)
+        fullChatInput.requestFocus()
+        fullChatInput.post {
+            fullChatScroll.fullScroll(View.FOCUS_DOWN)
+            (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                ?.showSoftInput(fullChatInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun showHomeScreen() {
+        (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+            ?.hideSoftInputFromWindow(fullChatInput.windowToken, 0)
+        fullChatInput.clearFocus()
+        setContentView(homeRoot)
+    }
+
+    private fun sendFullChatMessage() {
+        val message = fullChatInput.text?.toString()?.trim().orEmpty()
+        if (message.isBlank()) return
+        fullChatInput.setText("")
+        addLog("شما", message)
+        addConversationMessage("user", message)
+        handleCommand(message)
     }
 
     private fun showJarvisMenu() {
@@ -347,6 +433,61 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }.setNegativeButton("بستن", null).show()
     }
 
+
+    private fun toggleDynamicIsland() {
+        val enabled = prefs.getBoolean("dynamic_island_enabled", false)
+        if (enabled) {
+            stopService(Intent(this, DynamicIslandService::class.java))
+            prefs.edit().putBoolean("dynamic_island_enabled", false).apply()
+            reply("نمایشگر شناور JARVIS خاموش شد.")
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this).setTitle("اجازه نمایش روی برنامه‌ها")
+                .setMessage("برای نمایش داینامیک آیلند روی برنامه‌های دیگر، مجوز «نمایش روی سایر برنامه‌ها» را فعال کن.")
+                .setPositiveButton("رفتن به تنظیمات") { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName))) }
+                    catch (_: Exception) { openSettings(Settings.ACTION_SETTINGS) }
+                }.setNegativeButton("فعلاً نه", null).show()
+            return
+        }
+        try {
+            val service = Intent(this, DynamicIslandService::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+            prefs.edit().putBoolean("dynamic_island_enabled", true).apply()
+            reply("نمایشگر شناور JARVIS فعال شد.")
+        } catch (e: Exception) { reply("فعال‌سازی نمایشگر شناور ناموفق بود: " + (e.message ?: "خطای ناشناخته")) }
+    }
+
+    private fun showDynamicIslandCustomization() {
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(8)) }
+        val names = arrayOf("بنفش", "آبی", "فیروزه‌ای", "سبز", "قرمز")
+        val colors = intArrayOf(Color.rgb(115,91,225), Color.rgb(50,130,245), Color.rgb(30,200,210), Color.rgb(50,190,120), Color.rgb(225,70,95))
+        val islandPrefs = getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
+        val picker = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names); setSelection(colors.indexOf(islandPrefs.getInt("island_color", colors[0])).coerceAtLeast(0)) }
+        content.addView(TextView(this).apply { text = "رنگ"; setTextColor(Color.WHITE) }); content.addView(picker)
+        fun slider(label: String, key: String, min: Int, max: Int, default: Int) {
+            content.addView(TextView(this).apply { text = label; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, 0) })
+            content.addView(SeekBar(this).apply { this.max = max-min; progress = (islandPrefs.getInt(key, default)-min).coerceIn(0,max-min); tag = key })
+        }
+        slider("اندازه", "island_scale", 70, 160, 100); slider("شفافیت", "island_opacity", 30, 100, 95)
+        slider("موقعیت افقی", "island_x", -500, 500, 0); slider("موقعیت عمودی", "island_y", 0, 1200, dp(12))
+        AlertDialog.Builder(this).setTitle("شخصی‌سازی داینامیک آیلند").setView(ScrollView(this).apply { addView(content) })
+            .setPositiveButton("ذخیره") { _, _ ->
+                val editor = islandPrefs.edit().putInt("island_color", colors[picker.selectedItemPosition])
+                for (i in 0 until content.childCount) { val v = content.getChildAt(i); if (v is SeekBar) {
+                    val key = v.tag as String; val min = when (key) { "island_scale" -> 70; "island_opacity" -> 30; "island_x" -> -500; else -> 0 }
+                    editor.putInt(key, v.progress + min)
+                } }
+                editor.apply(); sendBroadcast(Intent(DynamicIslandService.ACTION_STYLE).setPackage(packageName)); reply("تنظیمات داینامیک آیلند ذخیره شد.")
+            }.setNegativeButton("لغو", null).show()
+    }
+
+    private fun openNotificationAccessSettings() {
+        try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); reply("دسترسی اعلان‌های JARVIS را در تنظیمات اندروید فعال کن.") }
+        catch (e: Exception) { reply("باز کردن تنظیمات اعلان ناموفق بود: " + (e.message ?: "خطای ناشناخته")) }
+    }
+
     private fun setJarvisMode(mode: JarvisOrbView.Mode) {
         if (::orbView.isInitialized) orbView.setMode(mode)
         if (!::dynamicIsland.isInitialized) return
@@ -357,6 +498,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             JarvisOrbView.Mode.SPEAKING -> "♫  JARVIS در حال صحبت…"
         }
         dynamicIsland.text = label
+        try {
+            sendBroadcast(Intent(DynamicIslandService.ACTION_MODE).setPackage(packageName)
+                .putExtra(DynamicIslandService.EXTRA_LABEL, label)
+                .putExtra(DynamicIslandService.EXTRA_COLOR, when (mode) {
+                    JarvisOrbView.Mode.LISTENING -> Color.rgb(45, 190, 235)
+                    JarvisOrbView.Mode.THINKING -> Color.rgb(150, 91, 245)
+                    JarvisOrbView.Mode.SPEAKING -> Color.rgb(70, 205, 190)
+                    JarvisOrbView.Mode.IDLE -> Color.rgb(105, 75, 190)
+                }))
+        } catch (_: Exception) { }
         val active = mode != JarvisOrbView.Mode.IDLE
         dynamicIsland.setPadding(dp(if (active) 25 else 20), dp(if (active) 12 else 9), dp(if (active) 25 else 20), dp(if (active) 12 else 9))
         val stroke = when (mode) {
@@ -433,7 +584,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
-            "هوش اجرایی و ارتباطات" to arrayOf("تنظیم شهر پیش‌بینی هوا", "محدودیت مکالمه خودکار در اندروید")
+            "هوش اجرایی و ارتباطات" to arrayOf("تنظیم شهر پیش‌بینی هوا", "محدودیت مکالمه خودکار در اندروید"),
+            "نمایشگر و اعلان‌ها" to arrayOf("شخصی‌سازی Dynamic Island", "فعال‌سازی دسترسی اعلان‌های گوشی")
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { showOnlineAiSettings() }, { if (prefs.getBoolean("github_integration_enabled", true)) JarvisGitHubSettings(this).show() else reply("اتصال GitHub خاموش است؛ آن را از کلیدهای تنظیمات روشن کن.") }),
@@ -441,7 +593,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { clearConversation() }, { showAboutJarvis() }),
             arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() }),
-            arrayOf<() -> Unit>({ showWeatherCitySettings() }, { showCallCapabilityInfo() })
+            arrayOf<() -> Unit>({ showWeatherCitySettings() }, { showCallCapabilityInfo() }),
+            arrayOf<() -> Unit>({ showDynamicIslandCustomization() }, { openNotificationAccessSettings() })
         )
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -513,6 +666,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addFeatureToggle("جست‌وجوی هواشناسی", { prefs.getBoolean("weather_lookup_enabled", true) }, { toggleWeatherLookup() })
         addFeatureToggle("جست‌وجوی وب", { prefs.getBoolean("web_search_enabled", true) }, { toggleWebSearch() })
         addFeatureToggle("پخش و کنترل موسیقی", { prefs.getBoolean("music_playback_enabled", true) }, { toggleMusicPlayback() })
+        addFeatureToggle("Dynamic Island شناور", { prefs.getBoolean("dynamic_island_enabled", false) }, { toggleDynamicIsland() })
         addFeatureToggle("اتصال GitHub", { prefs.getBoolean("github_integration_enabled", true) }, { toggleGitHubIntegration() })
         panel.addView(toggleCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         lateinit var dialog: AlertDialog
@@ -660,6 +814,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } else true
         log.append("\n\n$who: $message")
         if (log.length() > 24000) log.text = log.text.toString().takeLast(16000)
+        if (::fullChatLog.isInitialized) {
+            fullChatLog.append("\n\n$who: $message")
+            if (fullChatLog.length() > 24000) fullChatLog.text = fullChatLog.text.toString().takeLast(16000)
+            if (::fullChatScroll.isInitialized) fullChatScroll.post { fullChatScroll.fullScroll(View.FOCUS_DOWN) }
+        }
         // Keep the newest message in view unless the user is deliberately reading older messages.
         if (::chatScroll.isInitialized && wasNearBottom) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
