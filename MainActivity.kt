@@ -1174,7 +1174,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // Use the phone's online Persian speech recognition provider; do not silently
         // downgrade the user's speech to the less accurate offline Whisper engine.
         if (SpeechRecognizer.isRecognitionAvailable(this)) startAndroidSpeechRecognition()
-        else reply("سرویس تشخیص گفتار آنلاین روی گوشی در دسترس نیست؛ سرویس گفتار اندروید را فعال کن.")
+        else startWhisperFallback()
     }
 
     private fun startAndroidSpeechRecognition() {
@@ -1214,7 +1214,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         cancelAndroidRecognitionTimeout()
                         androidRecognitionActive = false
                         destroySpeechRecognizer()
-                        reply(speechRecognitionErrorMessage(error))
+                        if (error == SpeechRecognizer.ERROR_AUDIO ||
+                            error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                            reply(speechRecognitionErrorMessage(error))
+                        } else {
+                            status.text = "تشخیص آنلاین ناموفق بود؛ دارم موتور گفتار آفلاین را امتحان می‌کنم…"
+                            startWhisperFallback()
+                        }
                     }
                 }
                 override fun onResults(results: Bundle?) {
@@ -1230,7 +1236,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         androidRecognitionActive = false
                         destroySpeechRecognizer()
                         if (bestConfidence in 0f..0.34f) {
-                            reply("از گفتارت مطمئن نشدم؛ لطفاً یک‌بار دیگر واضح‌تر بگو.")
+                            status.text = "متن آنلاین نامطمئن بود؛ دارم گفتار را آفلاین بررسی می‌کنم…"
+                            startWhisperFallback()
                             return@runOnUiThread
                         }
                         if (text.length >= 2) {
@@ -1239,7 +1246,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             addConversationMessage("user", text)
                             handleCommand(text)
                         } else {
-                            reply("متن قابل‌اعتمادی از گفتارت دریافت نکردم؛ یک‌بار شمرده‌تر و با جمله کامل بگو.")
+                            status.text = "متن آنلاین دریافت نشد؛ دارم گفتار را آفلاین بررسی می‌کنم…"
+                            startWhisperFallback()
                         }
                     }
                 }
@@ -1278,7 +1286,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (androidRecognitionActive && !isFinishing) {
                     androidRecognitionActive = false
                     destroySpeechRecognizer()
-                    reply("سرویس تشخیص گفتار آنلاین پس از ۲۵ ثانیه پاسخ نداد؛ اینترنت و سرویس گفتار گوشی را بررسی کن.")
+                    status.text = "سرویس آنلاین پاسخ نداد؛ تلاش با موتور گفتار آفلاین…"
+                    startWhisperFallback()
                 }
             }
             recognitionTimeoutHandler.postDelayed(recognitionTimeoutRunnable!!, 25000L)
@@ -1286,7 +1295,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             cancelAndroidRecognitionTimeout()
             androidRecognitionActive = false
             destroySpeechRecognizer()
-            reply("راه‌اندازی تشخیص گفتار آنلاین ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
+            status.text = "راه‌اندازی تشخیص آنلاین ناموفق بود؛ تلاش آفلاین…"
+            startWhisperFallback()
         }
     }
 
