@@ -1171,37 +1171,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "در حال شنیدن یا تبدیل گفتار هستم؛ کمی صبر کن…"
             return
         }
-        // Live mode prefers AudioRecord + platform AEC/NoiseSuppressor through VOICE_COMMUNICATION.
-        // Android SpeechRecognizer is used only when Whisper is not available.
-        if (liveModeActive && whisper.isLoaded()) {
-            startWhisperFallback()
-        } else if (SpeechRecognizer.isRecognitionAvailable(this)) {
-            startAndroidSpeechRecognition()
-        } else {
-            startWhisperFallback()
-        }
+        // Use the phone's online Persian speech recognition provider; do not silently
+        // downgrade the user's speech to the less accurate offline Whisper engine.
+        if (SpeechRecognizer.isRecognitionAvailable(this)) startAndroidSpeechRecognition()
+        else startWhisperFallback()
     }
 
     private fun startAndroidSpeechRecognition() {
         try {
             speechRecognizer?.destroy()
-            // Use Xiaomi's standard Android recognition service when it is installed.
-            // This binds directly to the service; it does not open Xiaomi settings or another app.
-            val xiaomiRecognizer = if (android.os.Build.VERSION.SDK_INT >= 31) {
-                try {
-                    packageManager.queryIntentServices(
-                        Intent(android.speech.RecognitionService.SERVICE_INTERFACE), PackageManager.MATCH_ALL
-                    ).firstOrNull { service ->
-                        val packageName = service.serviceInfo.packageName.lowercase(Locale.ROOT)
-                        packageName.contains("xiaomi") || packageName.contains("miui") ||
-                            packageName.contains("mibrain")
-                    }?.serviceInfo?.let { android.content.ComponentName(it.packageName, it.name) }
-                } catch (_: Exception) { null }
-            } else null
-            val recognizer = if (xiaomiRecognizer != null && SpeechRecognizer.isRecognitionAvailable(this)) {
-                try { SpeechRecognizer.createSpeechRecognizer(this, xiaomiRecognizer) }
-                catch (_: Exception) { SpeechRecognizer.createSpeechRecognizer(this) }
-            } else SpeechRecognizer.createSpeechRecognizer(this)
+            // Respect the active Android online recognition provider selected on the phone.
+            // Do not force Xiaomi's vendor-specific recognition service.
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
             speechRecognizer = recognizer
             androidRecognitionActive = true
             interruptionCommandHandled = false
@@ -1233,25 +1214,39 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         cancelAndroidRecognitionTimeout()
                         androidRecognitionActive = false
                         destroySpeechRecognizer()
-                        status.text = "سرویس گفتار اندروید پاسخ نداد؛ تشخیص آفلاین را امتحان می‌کنم…"
-                        startWhisperFallback()
+                        if (error == SpeechRecognizer.ERROR_AUDIO ||
+                            error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                            reply(speechRecognitionErrorMessage(error))
+                        } else {
+                            status.text = "تشخیص آنلاین ناموفق بود؛ دارم موتور گفتار آفلاین را امتحان می‌کنم…"
+                            startWhisperFallback()
+                        }
                     }
                 }
                 override fun onResults(results: Bundle?) {
                     runOnUiThread {
                         if (!androidRecognitionActive || isFinishing || interruptionCommandHandled) return@runOnUiThread
                         cancelAndroidRecognitionTimeout()
-                        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull()?.trim().orEmpty()
+                        val alternatives = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                        val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                        val bestIndex = if (confidence != null && confidence.size == alternatives.size)
+                            confidence.indices.maxByOrNull { confidence[it] } ?: 0 else 0
+                        val bestConfidence = confidence?.getOrNull(bestIndex) ?: -1f
+                        val text = alternatives.getOrNull(bestIndex)?.trim().orEmpty()
                         androidRecognitionActive = false
                         destroySpeechRecognizer()
+                        if (bestConfidence in 0f..0.34f) {
+                            status.text = "متن آنلاین نامطمئن بود؛ دارم گفتار را آفلاین بررسی می‌کنم…"
+                            startWhisperFallback()
+                            return@runOnUiThread
+                        }
                         if (text.length >= 2) {
                             if (::orbView.isInitialized) setOrbAudioLevel(0f)
                             addLog("شما", text)
                             addConversationMessage("user", text)
                             handleCommand(text)
                         } else {
-                            status.text = "متنی از گفتار دریافت نشد؛ تشخیص آفلاین را امتحان می‌کنم…"
+                            status.text = "متن آنلاین دریافت نشد؛ دارم گفتار را آفلاین بررسی می‌کنم…"
                             startWhisperFallback()
                         }
                     }
@@ -1282,7 +1277,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             }
             recognizer.startListening(intent)
@@ -1291,7 +1286,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (androidRecognitionActive && !isFinishing) {
                     androidRecognitionActive = false
                     destroySpeechRecognizer()
-                    status.text = "سرویس شنیدن آنلاین پاسخ نداد؛ به‌صورت خودکار به شنیدن آفلاین می‌روم…"
+                    status.text = "سرویس آنلاین پاسخ نداد؛ تلاش با موتور گفتار آفلاین…"
                     startWhisperFallback()
                 }
             }
@@ -1300,7 +1295,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             cancelAndroidRecognitionTimeout()
             androidRecognitionActive = false
             destroySpeechRecognizer()
+            status.text = "راه‌اندازی تشخیص آنلاین ناموفق بود؛ تلاش آفلاین…"
             startWhisperFallback()
+        }
+    }
+
+    private fun speechRecognitionErrorMessage(error: Int): String {
+        return when (error) {
+            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ارتباط اینترنت با سرویس تشخیص گفتار برقرار نشد."
+            SpeechRecognizer.ERROR_NO_MATCH -> "گفتارت به متن قابل‌اعتماد تبدیل نشد؛ جمله را کامل‌تر بگو."
+            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "صدایی دریافت نشد؛ دوباره صحبت کن."
+            SpeechRecognizer.ERROR_AUDIO -> "میکروفون یا ورودی صدا دچار خطا شد."
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "مجوز میکروفون داده نشده است."
+            SpeechRecognizer.ERROR_SERVER -> "سرور تشخیص گفتار پاسخ نامعتبر داد."
+            else -> "سرویس تشخیص گفتار خطا داد (کد $error)."
         }
     }
 
@@ -1968,9 +1976,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun normalize(s: String): String = s.lowercase(Locale("fa", "IR"))
         .replace("ي", "ی").replace("ى", "ی").replace("ك", "ک").replace("‌", " ")
         .replace("ؤ", "و").replace("ۀ", "ه").replace("ة", "ه").replace("أ", "ا").replace("إ", "ا").replace("ٱ", "ا")
-        .replace("اهنگ", "آهنگ")
-        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
         .replace("۰", "0").replace("۱", "1").replace("۲", "2").replace("۳", "3").replace("۴", "4").replace("۵", "5").replace("۶", "6").replace("۷", "7").replace("۸", "8").replace("۹", "9")
+        .replace("٠", "0").replace("١", "1").replace("٢", "2").replace("٣", "3").replace("٤", "4").replace("٥", "5").replace("٦", "6").replace("٧", "7").replace("٨", "8").replace("٩", "9")
+        .replace("جارويس", "جارویس").replace("جاریس", "جارویس").replace("جارویث", "جارویس")
+        .replace("اینستا گرام", "اینستاگرام").replace("واتس اپ", "واتساپ")
+        .replace("اهنگ", "آهنگ").replace("هوا شناسی", "هواشناسی")
+        .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
         .replace(Regex("[،؛؟.!؟,:;]+"), " ")
         .replace(Regex("[\\t\\r\\n ]+"), " ").trim()
 
@@ -2548,13 +2559,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         var q = command.trim()
             .replace(Regex("^(لطفا|لطفاً|خواهشا|خواهشاً|جارویس|jarvis)[،, ]+"), "")
             .replace(Regex("\\s+"), " ")
-        val openVerbs = listOf("باز کن", "بازکن", "اجرا کن", "اجراکن", "راه اندازی کن", "راه‌اندازی کن", "راه بنداز", "بازش کن", "open", "launch", "start", "run")
+        val openVerbs = listOf("باز کن", "بازکن", "اجرا کن", "اجراکن", "راه اندازی کن", "راه‌اندازی کن", "راه بنداز", "بازش کن", "برو توی", "برو تو", "برو داخل", "برو به", "وارد شو به", "بیار بالا", "open", "launch", "start", "run")
         for (verb in openVerbs) {
             if (q.startsWith(verb + " ")) return q.removePrefix(verb).trim()
             if (q == verb) return ""
         }
         val endings = listOf(" را برام باز کن", " رو برام باز کن", " را باز کن", " رو باز کن",
-            " را اجرا کن", " رو اجرا کن", " باز کن", " بازکن", " اجرا کن", " راه بنداز", " رو بازش کن", " را بازش کن")
+            " را اجرا کن", " رو اجرا کن", " باز کن", " بازکن", " اجرا کن", " راه بنداز", " رو بازش کن", " را بازش کن",
+            " رو بیار بالا", " را بیار بالا", " رو اجراش کن", " را اجراش کن")
         for (ending in endings) if (q.endsWith(ending)) return q.removeSuffix(ending).trim()
         return null
     }
@@ -2582,6 +2594,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return aliases[packageName].orEmpty()
     }
 
+    private fun levenshteinDistance(a: String, b: String): Int {
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        var previous = IntArray(b.length + 1) { it }
+        for (i in a.indices) {
+            val current = IntArray(b.length + 1)
+            current[0] = i + 1
+            for (j in b.indices) {
+                val cost = if (a[i] == b[j]) 0 else 1
+                current[j + 1] = minOf(current[j] + 1, previous[j + 1] + 1, previous[j] + cost)
+            }
+            previous = current
+        }
+        return previous[b.length]
+    }
+
     private fun launchAppByName(name: String) {
         val target = normalize(name).trim().replace(Regex("\\s+"), " ")
         if (target.isBlank()) { reply("نام برنامه را هم بگو"); return }
@@ -2593,12 +2621,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val packageName = info.activityInfo.packageName.lowercase(Locale.ROOT)
             val packageWords = packageName.substringAfterLast('.').replace(Regex("[._-]"), " ")
             val allNames = (listOf(label, packageName, packageWords) + appAliases(packageName)).map { normalize(it).trim() }.filter { it.isNotBlank() }.distinct()
+            val compactTarget = target.replace(" ", "")
             val score = when {
                 allNames.any { it == target } -> 100
-                allNames.any { it.replace(" ", "") == target.replace(" ", "") } -> 95
+                allNames.any { it.replace(" ", "") == compactTarget } -> 95
                 allNames.any { it.startsWith(target) || target.startsWith(it) } -> 80
                 allNames.any { it.contains(target) || target.contains(it) } -> 60
-                else -> 0
+                else -> allNames.map { candidate ->
+                    val left = candidate.replace(" ", "")
+                    if (left.isBlank() || compactTarget.isBlank() || kotlin.math.abs(left.length - compactTarget.length) > 2) 0
+                    else {
+                        val distance = levenshteinDistance(left, compactTarget)
+                        val similarity = 1f - distance.toFloat() / maxOf(left.length, compactTarget.length)
+                        if (similarity >= 0.78f) (similarity * 70).toInt() else 0
+                    }
+                }.maxOrNull() ?: 0
             }
             if (score > 0) AppMatch(info, score) else null
         }.sortedByDescending { it.score }
@@ -3099,6 +3136,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             q.contains("مزاحم نشو") || q.contains("عدم مزاحمت") -> true
             q.contains("تنظیمات باتری") || q == "باتری" || q == "تنظیمات" -> true
             q.contains("فهرست برنامه") || q.contains("برنامه ها") -> true
+            q.contains("هواشناسی") || q.contains("آب و هوا") || q.contains("وضعیت هوا") -> true
+            q.contains("گوگل") || q.contains("جستجو کن") || q.contains("جست‌وجو کن") || q.contains("سرچ کن") -> true
+            isMusicControlRequest(q) || isMusicPlayRequest(q) -> true
             q.endsWith("را باز کن") || q.endsWith("رو باز کن") || q.startsWith("باز کن ") || q.startsWith("بازکن ") -> true
             else -> false
         }
