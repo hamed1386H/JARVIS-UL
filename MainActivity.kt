@@ -547,6 +547,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val requestedText = lastSpeechText
         ttsPlaybackWatchdogRunnable = Runnable {
             if (lastSpeechText == requestedText && lastTtsEvent == "درخواست پخش ارسال شد") {
+                // A failed TTS start must not leave the standby detector muted forever.
+                prefs.edit().putBoolean("tts_playback_active", false).apply()
                 lastTtsError = "موتور گفتار تا ۸ ثانیه شروع پخش را گزارش نکرد."
                 pendingSpeech = requestedText
                 fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
