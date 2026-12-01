@@ -3126,6 +3126,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             q.contains("مزاحم نشو") || q.contains("عدم مزاحمت") -> true
             q.contains("تنظیمات باتری") || q == "باتری" || q == "تنظیمات" -> true
             q.contains("فهرست برنامه") || q.contains("برنامه ها") -> true
+            q.contains("هواشناسی") || q.contains("آب و هوا") || q.contains("وضعیت هوا") -> true
+            q.contains("گوگل") || q.contains("جستجو کن") || q.contains("جست‌وجو کن") || q.contains("سرچ کن") -> true
+            isMusicControlRequest(q) || isMusicPlayRequest(q) -> true
             q.endsWith("را باز کن") || q.endsWith("رو باز کن") || q.startsWith("باز کن ") || q.startsWith("بازکن ") -> true
             else -> false
         }
