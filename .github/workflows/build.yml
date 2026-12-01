@@ -113,8 +113,8 @@ jobs:
           if not gradle.exists():
               raise SystemExit('app/build.gradle not found in source archive')
           content = gradle.read_text()
-          content, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 186002', content, count=1)
-          content, name_count = re.subn(r'versionName\s+.*', "versionName '1.8.6+build.2'", content, count=1)
+          content, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 186003', content, count=1)
+          content, name_count = re.subn(r'versionName\s+.*', "versionName '1.8.6+build.3'", content, count=1)
           if not code_count or not name_count:
               raise SystemExit('Could not update Android versionCode/versionName')
           gradle.write_text(content)
@@ -231,7 +231,7 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-1.8.6-build-2-update-apk
+          name: JARVIS-1.8.6-build-3-update-apk
           path: |
             jarvis-source/app/build/outputs/apk/debug/app-debug.apk
             jarvis-source/app/build/outputs/apk/release/app-release.apk
