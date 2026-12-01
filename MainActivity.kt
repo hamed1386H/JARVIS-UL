@@ -550,6 +550,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             JarvisOrbView.Mode.SPEAKING -> "♫  JARVIS در حال صحبت…"
         }
         dynamicIsland.text = label
+        if (::liveStatus.isInitialized) liveStatus.text = label
         try {
             sendBroadcast(Intent(DynamicIslandService.ACTION_MODE).setPackage(packageName)
                 .putExtra(DynamicIslandService.EXTRA_LABEL, label)
@@ -3293,6 +3294,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             wakePromptPending = false
                             wakeCommandInProgress = true
                             beginListening()
+                        } else if (liveModeActive && activityVisible && !isFinishing) {
+                            scheduleLiveRestart()
                         } else if (wakeMode && activityVisible && !isFinishing) {
                             wakeCommandInProgress = false
                             startWakeServiceNow()
@@ -3312,8 +3315,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             wakePromptPending = false
                             wakeCommandInProgress = true
                             beginListening()
-                        } else if (liveModeActive && activityVisible && !isFinishing) {
-                            scheduleLiveRestart()
                         } else if (wakeMode && activityVisible && !isFinishing) {
                             wakeCommandInProgress = false
                             startWakeServiceNow()
