@@ -177,8 +177,13 @@ class JarvisAgentCore(context: Context) {
         val prompt = StringBuilder()
         prompt.append("<|im_start|>system\n/no_think\n")
             .append(assistantSystemInstruction).append("\n<|im_end|>\n")
-        val first = (history.length() - 8).coerceAtLeast(0)
-        for (i in first until history.length()) {
+        // The current user message is appended separately below; do not duplicate it
+        // when MainActivity has already stored it in the conversation history.
+        val lastItem = history.optJSONObject(history.length() - 1)
+        val historyEnd = if (lastItem?.optString("role") == "user" &&
+            lastItem.optString("content").trim() == userText.trim()) history.length() - 1 else history.length()
+        val first = (historyEnd - 8).coerceAtLeast(0)
+        for (i in first until historyEnd) {
             val item = history.optJSONObject(i) ?: continue
             val role = item.optString("role", "user")
             val content = item.optString("content", "").takeLast(900)
