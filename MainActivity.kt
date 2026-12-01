@@ -3033,12 +3033,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } catch (_: Exception) { }
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
+                    prefs.edit().putBoolean("tts_playback_active", true).apply()
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار شروع شد"
                     lastTtsStartAt = System.currentTimeMillis()
                     runOnUiThread { if (::orbView.isInitialized) { setJarvisMode(JarvisOrbView.Mode.SPEAKING); orbView.setAudioLevel(0.15f) } }
                 }
                 override fun onDone(utteranceId: String?) {
+                    prefs.edit().putBoolean("tts_playback_active", false).apply()
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار کامل شد"
                     lastTtsDoneAt = System.currentTimeMillis()
@@ -3057,6 +3059,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
                 override fun onError(utteranceId: String?) {
+                    prefs.edit().putBoolean("tts_playback_active", false).apply()
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "خطا هنگام پخش گفتار"
                     lastTtsError = "TTS engine reported playback error"
