@@ -22,6 +22,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.provider.ContactsContract
+import android.telephony.SmsManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.RecognitionListener
@@ -47,15 +48,19 @@ import kotlin.math.roundToInt
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
     private lateinit var orbView: JarvisOrbView
+    private lateinit var liveOrbView: JarvisOrbView
+    private lateinit var liveRoot: LinearLayout
+    private lateinit var liveStatus: TextView
     private lateinit var dynamicIsland: TextView
     private val voiceCaptureActive = java.util.concurrent.atomic.AtomicBoolean(false)
     private val whisperLoadActive = java.util.concurrent.atomic.AtomicBoolean(false)
     private lateinit var log: TextView
     private lateinit var chatScroll: ScrollView
     private lateinit var homeRoot: View
-    private lateinit var chatRoot: LinearLayout
-    private lateinit var chatMessages: LinearLayout
-    private var chatScreenVisible = false
+    private lateinit var fullChatRoot: LinearLayout
+    private lateinit var fullChatLog: TextView
+    private lateinit var fullChatScroll: ScrollView
+    private lateinit var fullChatInput: EditText
     private lateinit var input: EditText
     private lateinit var tts: TextToSpeech
     private var speechRecognizer: SpeechRecognizer? = null
@@ -83,6 +88,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Volatile private var lastTtsAudioPeak: Float = 0f
     private var wakeMode = false
     private val executor = Executors.newSingleThreadExecutor()
+    private val automationExecutor = Executors.newFixedThreadPool(3)
     // Keep continuous microphone capture/transcription off the AI/model worker queue.
     private val voiceExecutor = Executors.newSingleThreadExecutor()
     private val prefs by lazy { getSharedPreferences("cht_ai", Context.MODE_PRIVATE) }
@@ -102,8 +108,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val requestDownloadFolder = 108
     private val requestSmsContacts = 109
     private val requestMusicPermission = 110
+    private val requestSmsSendPermission = 111
     private var pendingSmsRecipient = ""
     private var pendingSmsBody = ""
+    private var autoSmsToggleButton: Button? = null
+    private var autoReplyToggleButton: Button? = null
+    private var directCallToggleButton: Button? = null
+    private var conditionalToggleButton: Button? = null
+    private var pendingCallRecipient = ""
+    private val requestAutoReplyPermissions = 112
+    private val requestCallPermission = 113
+    private val requestCallContacts = 114
     private val PREF_DOWNLOAD_TREE = "jarvis_download_tree_uri"
     private val whisperModelFile by lazy { java.io.File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir, WHISPER_MODEL_FILENAME) }
     @Volatile private var activityVisible = false
@@ -157,6 +172,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         wakeMode = prefs.getBoolean("wake_mode_enabled", false)
+        // Clear a stale playback lock left by a process death or interrupted TTS engine.
+        prefs.edit().putBoolean("tts_playback_active", false).apply()
         // Honor the saved engine, and discover AvaCore using both its package ID and service label.
         val ttsServices = try {
             packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.MATCH_ALL)
@@ -238,59 +255,99 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER; setPadding(0, dp(10), 0, dp(4))
             addView(dynamicIsland, LinearLayout.LayoutParams(-2, -2))
         })
-        val orbStage = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        val orbStage = FrameLayout(this).apply { clipChildren = false; clipToPadding = false; visibility = View.GONE }
         orbView = JarvisOrbView(this)
         orbView.setOnClickListener { toggleLiveMode() }
         orbStage.addView(orbView, FrameLayout.LayoutParams(-1, -1))
-        root.addView(orbStage, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(orbStage, LinearLayout.LayoutParams(-1, 0, 0f))
         status = TextView(this).apply {
             text = "برای صحبت، روی گوی نورانی بزن"; textSize = 13f; gravity = Gravity.CENTER
             setTextColor(Color.rgb(177, 183, 215)); setPadding(dp(8), dp(2), dp(8), dp(12))
         }
+        status.visibility = View.GONE
         root.addView(status)
+        lateinit var composer: LinearLayout
+        lateinit var chatToggle: Button
+        val chatShell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 22)
+            setPadding(dp(13), dp(10), dp(13), dp(10)); visibility = View.VISIBLE
+        }
+        val chatHeader = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        chatHeader.addView(TextView(this).apply {
+            text = "گفتگوی JARVIS"; textSize = 12f; setTextColor(Color.rgb(203, 194, 235)); typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        chatHeader.addView(actionButton("تمام‌صفحه", "باز کردن گفتگوی مستقل تمام‌صفحه") { showFullScreenChat() }, LinearLayout.LayoutParams(dp(84), dp(36)))
+        chatShell.addView(chatHeader)
+        val divider = View(this).apply { setBackgroundColor(Color.rgb(47, 37, 78)) }
+        chatShell.addView(divider, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(7); bottomMargin = dp(5) })
         log = TextView(this).apply {
             text = "سلام، من JARVIS هستم.\nبرای شروع، صحبت کن یا پیامت را بنویس."
-            textSize = 15f
-            setLineSpacing(dp(5).toFloat(), 1.02f)
-            setTextColor(Color.rgb(235, 234, 250))
-            setPadding(dp(6), dp(8), dp(6), dp(10))
-            gravity = Gravity.TOP or Gravity.START
+            textSize = 14f; setLineSpacing(dp(4).toFloat(), 1.02f); setTextColor(Color.rgb(235, 234, 250))
+            setPadding(dp(3), dp(4), dp(3), dp(6)); gravity = Gravity.TOP or Gravity.START
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+        }
+        chatScroll = ScrollView(this).apply {
+            isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = true
+            addView(log); setBackgroundColor(Color.TRANSPARENT)
+        }
+        chatShell.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(chatShell, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(7) })
+        composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = glass(Color.rgb(10, 8, 24), Color.rgb(108, 66, 185), 24)
+            setPadding(dp(8), dp(5), dp(7), dp(5)); visibility = View.VISIBLE
         }
         input = EditText(this).apply {
-            hint = "پیامت را برای JARVIS بنویس…"
-            setHintTextColor(Color.rgb(130, 128, 160))
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            setSingleLine(false)
-            maxLines = 4
-            minLines = 1
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
-                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            setBackgroundColor(Color.TRANSPARENT)
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            hint = "پیامت را برای JARVIS بنویس…"; setHintTextColor(Color.rgb(130, 128, 160))
+            setTextColor(Color.WHITE); textSize = 14f; setSingleLine(true); setPadding(dp(8), dp(8), dp(8), dp(8))
+            setBackgroundColor(Color.TRANSPARENT); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
-        val chatToggle = actionButton("چت تمام‌صفحه", "باز کردن گفتگوی مستقل تمام‌صفحه") {
-            showFullScreenChat()
+        composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        input.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                chatShell.visibility = View.VISIBLE
+                composer.visibility = View.VISIBLE
+                chatToggle.text = "بستن چت"
+                chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+            }
         }
-        val bottomControls = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            orientation = LinearLayout.HORIZONTAL
+        input.setOnEditorActionListener { _, actionId, event ->
+            val sendByIme = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
+                (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN)
+            if (sendByIme) { sendTextMessage(); true } else false
         }
-        bottomControls.addView(chatToggle, LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(8) })
-        bottomControls.addView(actionButton("🎙", "شروع یا توقف گفتگوی زنده") { toggleLiveMode() },
-            LinearLayout.LayoutParams(0, dp(52), 1f))
-        root.addView(bottomControls)
-        homeRoot = root
+        composer.addView(actionButton("➤", "ارسال پیام") { sendTextMessage() }, LinearLayout.LayoutParams(dp(48), dp(44)))
+        root.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        chatToggle = actionButton("چت", "نمایش گفتگوی متنی") {
+            val show = chatShell.visibility != View.VISIBLE
+            chatShell.visibility = if (show) View.VISIBLE else View.GONE
+            composer.visibility = if (show) View.VISIBLE else View.GONE
+            chatToggle.text = if (show) "بستن چت" else "چت"
+            if (show) {
+                input.requestFocus()
+                input.post {
+                    chatScroll.fullScroll(View.FOCUS_DOWN)
+                    (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                        ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
+            } else {
+                (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                    ?.hideSoftInputFromWindow(input.windowToken, 0)
+                input.clearFocus()
+            }
+        }
+        val bottomControls = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        bottomControls.addView(actionButton("🎙", "شروع یا توقف گفتگوی زنده") { toggleLiveMode() }, LinearLayout.LayoutParams(-1, dp(52)))
         setContentView(root)
-        buildChatScreen()
+        homeRoot = root
+        buildFullScreenChat()
+        buildLiveScreen()
     }
 
-    private fun buildChatScreen() {
-        chatRoot = LinearLayout(this).apply {
+    private fun buildFullScreenChat() {
+        fullChatRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(10))
             background = android.graphics.drawable.GradientDrawable(
@@ -303,77 +360,108 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             background = glass(Color.argb(232, 12, 10, 31), Color.rgb(74, 72, 145), 18)
             setPadding(dp(7), dp(6), dp(7), dp(6))
         }
-        header.addView(actionButton("‹", "بازگشت به صفحه اصلی") { showHomeScreen() },
-            LinearLayout.LayoutParams(dp(46), dp(46)))
+        header.addView(actionButton("‹", "بازگشت به صفحه اصلی") { showHomeScreen() }, LinearLayout.LayoutParams(dp(46), dp(46)))
         header.addView(TextView(this).apply {
-            text = "گفتگوی JARVIS"
-            textSize = 17f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(248, 247, 255))
+            text = "گفتگوی JARVIS"; textSize = 17f; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            gravity = Gravity.CENTER; setTextColor(Color.rgb(248, 247, 255))
         }, LinearLayout.LayoutParams(0, -1, 1f))
-        header.addView(actionButton("⌂", "صفحه اصلی") { showHomeScreen() },
-            LinearLayout.LayoutParams(dp(46), dp(46)))
-        chatRoot.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
-
-        chatMessages = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(8))
+        header.addView(actionButton("⌂", "صفحه اصلی") { showHomeScreen() }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        fullChatRoot.addView(header, LinearLayout.LayoutParams(-1, dp(58)))
+        fullChatLog = TextView(this).apply {
+            text = log.text; textSize = 15f; setLineSpacing(dp(4).toFloat(), 1.02f)
+            setTextColor(Color.rgb(239, 237, 250)); setPadding(dp(8), dp(8), dp(8), dp(8))
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
-        chatScroll = ScrollView(this).apply {
-            isFillViewport = true
-            overScrollMode = View.OVER_SCROLL_NEVER
-            isVerticalScrollBarEnabled = true
-            clipToPadding = false
+        fullChatScroll = ScrollView(this).apply {
+            isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = true
+            addView(fullChatLog); background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 20)
             setPadding(dp(10), dp(12), dp(10), dp(12))
-            addView(chatMessages, FrameLayout.LayoutParams(-1, -2))
-            background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 20)
         }
-        chatRoot.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
-            topMargin = dp(10)
-            bottomMargin = dp(10)
-        })
-
+        fullChatRoot.addView(fullChatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10); bottomMargin = dp(10) })
         val composer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
-            background = glass(Color.rgb(10, 8, 24), Color.rgb(108, 66, 185), 22)
-            setPadding(dp(8), dp(5), dp(7), dp(5))
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
+            background = glass(Color.rgb(10, 8, 24), Color.rgb(108, 66, 185), 22); setPadding(dp(8), dp(5), dp(7), dp(5))
         }
-        composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-        composer.addView(actionButton("➤", "ارسال پیام") { sendTextMessage() },
-            LinearLayout.LayoutParams(dp(50), dp(48)))
-        chatRoot.addView(composer, LinearLayout.LayoutParams(-1, -2))
-        input.setOnEditorActionListener { _, actionId, event ->
-            val sendByIme = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
-                (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER &&
-                    event.action == android.view.KeyEvent.ACTION_DOWN)
-            if (sendByIme) { sendTextMessage(); true } else false
+        fullChatInput = EditText(this).apply {
+            hint = "پیامت را برای JARVIS بنویس…"; setHintTextColor(Color.rgb(130, 128, 160))
+            setTextColor(Color.WHITE); textSize = 14f; setSingleLine(true); setPadding(dp(8), dp(8), dp(8), dp(8))
+            setBackgroundColor(Color.TRANSPARENT); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+        }
+        composer.addView(fullChatInput, LinearLayout.LayoutParams(0, -2, 1f))
+        composer.addView(actionButton("➤", "ارسال پیام") { sendFullChatMessage() }, LinearLayout.LayoutParams(dp(50), dp(48)))
+        fullChatRoot.addView(composer, LinearLayout.LayoutParams(-1, -2))
+        fullChatInput.setOnEditorActionListener { _, actionId, event ->
+            val send = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
+                (event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER && event.action == android.view.KeyEvent.ACTION_DOWN)
+            if (send) { sendFullChatMessage(); true } else false
         }
     }
 
+    private fun buildLiveScreen() {
+        liveRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(2, 2, 10), Color.rgb(8, 5, 22), Color.rgb(1, 3, 12))
+            )
+        }
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = glass(Color.argb(232, 12, 10, 31), Color.rgb(74, 72, 145), 20)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+        header.addView(actionButton("‹", "بازگشت و توقف گفتگوی زنده") { stopLiveMode() },
+            LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(TextView(this).apply {
+            text = "JARVIS  ·  LIVE"; textSize = 17f; letterSpacing = 0.12f
+            gravity = Gravity.CENTER; setTextColor(Color.rgb(248, 247, 255))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        header.addView(actionButton("■", "توقف گفتگوی زنده") { stopLiveMode() },
+            LinearLayout.LayoutParams(dp(48), dp(48)))
+        liveRoot.addView(header, LinearLayout.LayoutParams(-1, dp(60)))
+        liveOrbView = JarvisOrbView(this)
+        liveOrbView.setOnClickListener { stopLiveMode() }
+        liveRoot.addView(liveOrbView, LinearLayout.LayoutParams(-1, 0, 1f))
+        liveStatus = TextView(this).apply {
+            text = "برای صحبت آماده‌ام…"
+            textSize = 14f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(190, 195, 230))
+            setPadding(dp(8), dp(12), dp(8), dp(18))
+        }
+        liveRoot.addView(liveStatus, LinearLayout.LayoutParams(-1, -2))
+        liveRoot.addView(actionButton("توقف گفتگوی زنده", "پایان مکالمه زنده") { stopLiveMode() },
+            LinearLayout.LayoutParams(-1, dp(54)))
+    }
+
     private fun showFullScreenChat() {
-        chatScreenVisible = true
-        setContentView(chatRoot)
-        input.requestFocus()
-        input.post {
-            chatScroll.fullScroll(View.FOCUS_DOWN)
+        setContentView(fullChatRoot)
+        fullChatInput.requestFocus()
+        fullChatInput.post {
+            fullChatScroll.fullScroll(View.FOCUS_DOWN)
             (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
-                ?.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                ?.showSoftInput(fullChatInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
         }
     }
 
     private fun showHomeScreen() {
-        if (!::homeRoot.isInitialized) return
+        if (liveModeActive) stopLiveMode()
         (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
-            ?.hideSoftInputFromWindow(input.windowToken, 0)
-        input.clearFocus()
-        chatScreenVisible = false
+            ?.hideSoftInputFromWindow(fullChatInput.windowToken, 0)
+        fullChatInput.clearFocus()
         setContentView(homeRoot)
     }
 
-    override fun onBackPressed() {
-        if (chatScreenVisible) showHomeScreen() else super.onBackPressed()
+    private fun sendFullChatMessage() {
+        val message = fullChatInput.text?.toString()?.trim().orEmpty()
+        if (message.isBlank()) return
+        fullChatInput.setText("")
+        addLog("شما", message)
+        addConversationMessage("user", message)
+        handleCommand(message)
     }
 
     private fun showJarvisMenu() {
@@ -381,7 +469,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         AlertDialog.Builder(this).setTitle("منوی JARVIS").setItems(items) { _, which ->
             when (which) {
                 0 -> { setJarvisMode(JarvisOrbView.Mode.IDLE); status.text = "برای صحبت، روی گوی نورانی بزن" }
-                1 -> showFullScreenChat()
+                1 -> status.text = "برای باز کردن گفتگوی متنی، دکمه «چت» پایین صفحه را بزن"
                 2 -> showJarvisSettings()
                 3 -> showApps()
                 4 -> AlertDialog.Builder(this).setTitle("درباره JARVIS")
@@ -391,8 +479,69 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }.setNegativeButton("بستن", null).show()
     }
 
+
+    private fun toggleDynamicIsland() {
+        val enabled = prefs.getBoolean("dynamic_island_enabled", false)
+        if (enabled) {
+            stopService(Intent(this, DynamicIslandService::class.java))
+            prefs.edit().putBoolean("dynamic_island_enabled", false).apply()
+            reply("نمایشگر شناور JARVIS خاموش شد.")
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this).setTitle("اجازه نمایش روی برنامه‌ها")
+                .setMessage("برای نمایش داینامیک آیلند روی برنامه‌های دیگر، مجوز «نمایش روی سایر برنامه‌ها» را فعال کن.")
+                .setPositiveButton("رفتن به تنظیمات") { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName))) }
+                    catch (_: Exception) { openSettings(Settings.ACTION_SETTINGS) }
+                }.setNegativeButton("فعلاً نه", null).show()
+            return
+        }
+        try {
+            val service = Intent(this, DynamicIslandService::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+            prefs.edit().putBoolean("dynamic_island_enabled", true).apply()
+            reply("نمایشگر شناور JARVIS فعال شد.")
+        } catch (e: Exception) { reply("فعال‌سازی نمایشگر شناور ناموفق بود: " + (e.message ?: "خطای ناشناخته")) }
+    }
+
+    private fun showDynamicIslandCustomization() {
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(8)) }
+        val names = arrayOf("بنفش", "آبی", "فیروزه‌ای", "سبز", "قرمز")
+        val colors = intArrayOf(Color.rgb(115,91,225), Color.rgb(50,130,245), Color.rgb(30,200,210), Color.rgb(50,190,120), Color.rgb(225,70,95))
+        val islandPrefs = getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
+        val picker = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names); setSelection(colors.indexOf(islandPrefs.getInt("island_color", colors[0])).coerceAtLeast(0)) }
+        content.addView(TextView(this).apply { text = "رنگ"; setTextColor(Color.WHITE) }); content.addView(picker)
+        fun slider(label: String, key: String, min: Int, max: Int, default: Int) {
+            content.addView(TextView(this).apply { text = label; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, 0) })
+            content.addView(SeekBar(this).apply { this.max = max-min; progress = (islandPrefs.getInt(key, default)-min).coerceIn(0,max-min); tag = key })
+        }
+        slider("اندازه", "island_scale", 70, 160, 100); slider("شفافیت", "island_opacity", 30, 100, 95)
+        slider("موقعیت افقی", "island_x", -500, 500, 0); slider("موقعیت عمودی", "island_y", 0, 1200, dp(12))
+        AlertDialog.Builder(this).setTitle("شخصی‌سازی داینامیک آیلند").setView(ScrollView(this).apply { addView(content) })
+            .setPositiveButton("ذخیره") { _, _ ->
+                val editor = islandPrefs.edit().putInt("island_color", colors[picker.selectedItemPosition])
+                for (i in 0 until content.childCount) { val v = content.getChildAt(i); if (v is SeekBar) {
+                    val key = v.tag as String; val min = when (key) { "island_scale" -> 70; "island_opacity" -> 30; "island_x" -> -500; else -> 0 }
+                    editor.putInt(key, v.progress + min)
+                } }
+                editor.apply(); sendBroadcast(Intent(DynamicIslandService.ACTION_STYLE).setPackage(packageName)); reply("تنظیمات داینامیک آیلند ذخیره شد.")
+            }.setNegativeButton("لغو", null).show()
+    }
+
+    private fun openNotificationAccessSettings() {
+        try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); reply("دسترسی اعلان‌های JARVIS را در تنظیمات اندروید فعال کن.") }
+        catch (e: Exception) { reply("باز کردن تنظیمات اعلان ناموفق بود: " + (e.message ?: "خطای ناشناخته")) }
+    }
+
+    private fun setOrbAudioLevel(level: Float) {
+        if (::orbView.isInitialized) orbView.setAudioLevel(level)
+        if (::liveOrbView.isInitialized) liveOrbView.setAudioLevel(level)
+    }
+
     private fun setJarvisMode(mode: JarvisOrbView.Mode) {
         if (::orbView.isInitialized) orbView.setMode(mode)
+        if (::liveOrbView.isInitialized) liveOrbView.setMode(mode)
         if (!::dynamicIsland.isInitialized) return
         val label = when (mode) {
             JarvisOrbView.Mode.IDLE -> "●  JARVIS  ·  آماده‌باش"
@@ -401,6 +550,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             JarvisOrbView.Mode.SPEAKING -> "♫  JARVIS در حال صحبت…"
         }
         dynamicIsland.text = label
+        if (::liveStatus.isInitialized) liveStatus.text = label
         try {
             sendBroadcast(Intent(DynamicIslandService.ACTION_MODE).setPackage(packageName)
                 .putExtra(DynamicIslandService.EXTRA_LABEL, label)
@@ -450,15 +600,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val requestedText = lastSpeechText
         ttsPlaybackWatchdogRunnable = Runnable {
             if (lastSpeechText == requestedText && lastTtsEvent == "درخواست پخش ارسال شد") {
-                setTtsPlaybackGuard(false)
+                prefs.edit().putBoolean("tts_playback_active", false).apply()
+                // A failed TTS start must not leave the standby detector muted forever.
+                prefs.edit().putBoolean("tts_playback_active", false).apply()
                 lastTtsError = "موتور گفتار تا ۸ ثانیه شروع پخش را گزارش نکرد."
                 pendingSpeech = requestedText
-                if (true) {
-                    fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
-                } else {
-                    status.text = "موتور گفتار درخواست را پذیرفت اما پخش را شروع نکرد؛ گزارش سلامت را بررسی کن."
-                    setJarvisMode(JarvisOrbView.Mode.IDLE)
-                }
+                fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
             }
         }
         ttsPlaybackWatchdogHandler.postDelayed(ttsPlaybackWatchdogRunnable!!, 8000L)
@@ -488,20 +635,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun showJarvisSettings() {
         val groups = arrayOf(
-            "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "روشن / خاموش کردن هوش محلی", "تنظیم موتور هوش آنلاین", "اتصال GitHub"),
-            "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی", "تنظیم عبارت بیدارباش"),
+            "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "تنظیم موتور هوش آنلاین", "اتصال GitHub"),
+            "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
-            "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "فعال / غیرفعال کردن گوش‌به‌زنگ", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
+            "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
-            "نمایش و جلوه‌های ۸بعدی" to arrayOf("روشن / خاموش کردن داینامیک آیلند شناور", "شخصی‌سازی داینامیک آیلند", "فعال‌سازی اعلان‌ها در داینامیک")
+            "هوش اجرایی و ارتباطات" to arrayOf("تنظیم شهر پیش‌بینی هوا", "محدودیت مکالمه خودکار در اندروید"),
+            "نمایشگر و اعلان‌ها" to arrayOf("شخصی‌سازی Dynamic Island", "فعال‌سازی دسترسی اعلان‌های گوشی")
         )
         val actions = arrayOf(
-            arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { toggleLocalAi() }, { showOnlineAiSettings() }, { JarvisGitHubSettings(this).show() }),
-            arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }, { showWakePhraseSettings() }),
+            arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { showOnlineAiSettings() }, { if (prefs.getBoolean("github_integration_enabled", true)) JarvisGitHubSettings(this).show() else reply("اتصال GitHub خاموش است؛ آن را از کلیدهای تنظیمات روشن کن.") }),
+            arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
-            arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { toggleWakeMode() }, { clearConversation() }, { showAboutJarvis() }),
+            arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { clearConversation() }, { showAboutJarvis() }),
             arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() }),
-            arrayOf<() -> Unit>({ toggleDynamicIsland() }, { showDynamicIslandCustomization() }, { openNotificationAccessSettings() })
+            arrayOf<() -> Unit>({ showWeatherCitySettings() }, { showCallCapabilityInfo() }),
+            arrayOf<() -> Unit>({ showDynamicIslandCustomization() }, { openNotificationAccessSettings() })
         )
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -512,6 +661,70 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(4), dp(4), dp(4), dp(8))
         }
+        val toggleCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glass(Color.rgb(13, 11, 31), Color.rgb(77, 65, 139), 20)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+        }
+        toggleCard.addView(TextView(this).apply {
+            text = "کلیدهای روشن / خاموش"
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(Color.rgb(190, 174, 255))
+            setPadding(dp(5), dp(2), dp(5), dp(8))
+        })
+        fun addFeatureToggle(label: String, isEnabled: () -> Boolean, toggle: () -> Unit) {
+            val control = Button(this)
+            fun refresh() {
+                val active = isEnabled()
+                control.text = "$label   •   " + if (active) "ON" else "OFF"
+                control.background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                    if (active) intArrayOf(Color.rgb(18, 125, 74), Color.rgb(20, 92, 63))
+                    else intArrayOf(Color.rgb(164, 43, 53), Color.rgb(111, 32, 49))
+                ).apply {
+                    cornerRadius = dp(13).toFloat()
+                    setStroke(dp(1), if (active) Color.rgb(75, 210, 135) else Color.rgb(235, 105, 115))
+                }
+            }
+            control.apply {
+                textSize = 13f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                minHeight = dp(44)
+                minimumHeight = dp(44)
+                stateListAnimator = null
+                setOnClickListener {
+                    toggle()
+                    refresh()
+                }
+            }
+            refresh()
+            when (label) {
+                "ارسال خودکار پیامک" -> autoSmsToggleButton = control
+                "پاسخ خودکار پیامک دریافتی" -> autoReplyToggleButton = control
+                "تماس مستقیم با مخاطب" -> directCallToggleButton = control
+                "فرمان‌های شرطی هواشناسی" -> conditionalToggleButton = control
+            }
+            toggleCard.addView(control, LinearLayout.LayoutParams(-1, dp(44)).apply {
+                topMargin = dp(3)
+                bottomMargin = dp(3)
+            })
+        }
+        addFeatureToggle("هوش مصنوعی محلی", { prefs.getBoolean("local_ai_enabled", true) }, { toggleLocalAi() })
+        addFeatureToggle("گفتگوی زنده", { liveModeActive }, { toggleLiveMode() })
+        addFeatureToggle("گوش‌به‌زنگ", { prefs.getBoolean("wake_mode_enabled", false) }, { toggleWakeMode() })
+        addFeatureToggle("ارسال خودکار پیامک", { prefs.getBoolean("auto_sms_enabled", false) }, { toggleAutoSms() })
+        addFeatureToggle("پاسخ خودکار پیامک دریافتی", { prefs.getBoolean("auto_reply_enabled", false) }, { toggleAutoReply() })
+        addFeatureToggle("تماس مستقیم با مخاطب", { prefs.getBoolean("call_direct_enabled", false) }, { toggleDirectCall() })
+        addFeatureToggle("فرمان‌های شرطی هواشناسی", { prefs.getBoolean("conditional_commands_enabled", false) }, { toggleConditionalCommands() })
+        addFeatureToggle("هوش آنلاین", { prefs.getBoolean("online_ai_enabled", true) }, { toggleOnlineAi() })
+        addFeatureToggle("جست‌وجوی هواشناسی", { prefs.getBoolean("weather_lookup_enabled", true) }, { toggleWeatherLookup() })
+        addFeatureToggle("جست‌وجوی وب", { prefs.getBoolean("web_search_enabled", true) }, { toggleWebSearch() })
+        addFeatureToggle("پخش و کنترل موسیقی", { prefs.getBoolean("music_playback_enabled", true) }, { toggleMusicPlayback() })
+        addFeatureToggle("Dynamic Island شناور", { prefs.getBoolean("dynamic_island_enabled", false) }, { toggleDynamicIsland() })
+        addFeatureToggle("اتصال GitHub", { prefs.getBoolean("github_integration_enabled", true) }, { toggleGitHubIntegration() })
+        panel.addView(toggleCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         lateinit var dialog: AlertDialog
         for (g in groups.indices) {
             val heading = TextView(this).apply {
@@ -568,77 +781,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         dialog.show()
     }
 
-    private fun openNotificationAccessSettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            reply("در تنظیمات اعلان اندروید، دسترسی JARVIS را فعال کن و به برنامه برگرد.")
-        } catch (e: Exception) {
-            reply("باز کردن تنظیمات اعلان ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
-        }
-    }
-
-    private fun showDynamicIslandCustomization() {
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(8)) }
-        val colorNames = arrayOf("بنفش", "آبی", "فیروزه‌ای", "سبز", "قرمز")
-        val colors = intArrayOf(Color.rgb(115,91,225), Color.rgb(50,130,245), Color.rgb(30,200,210), Color.rgb(50,190,120), Color.rgb(225,70,95))
-        val prefs = getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
-        val colorIndex = colors.indexOf(prefs.getInt("island_color", colors[0])).coerceAtLeast(0)
-        val colorPicker = Spinner(this).apply { adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, colorNames); setSelection(colorIndex) }
-        content.addView(TextView(this).apply { text = "رنگ"; setTextColor(Color.WHITE) }); content.addView(colorPicker)
-        fun addSlider(label: String, key: String, min: Int, max: Int, default: Int) {
-            content.addView(TextView(this).apply { text = label; setTextColor(Color.WHITE); setPadding(0, dp(8), 0, 0) })
-            val seek = SeekBar(this).apply { this.max = max-min; progress = (prefs.getInt(key, default)-min).coerceIn(0,max-min) }
-            content.addView(seek)
-            seek.tag = key
-        }
-        addSlider("اندازه", "island_scale", 70, 160, 100)
-        addSlider("شفافیت", "island_opacity", 30, 100, 95)
-        addSlider("موقعیت افقی", "island_x", -500, 500, 0)
-        addSlider("موقعیت عمودی", "island_y", 0, 1200, dp(12))
-        AlertDialog.Builder(this).setTitle("شخصی‌سازی داینامیک آیلند").setView(ScrollView(this).apply { addView(content) })
-            .setPositiveButton("ذخیره") { _, _ ->
-                val editor = prefs.edit().putInt("island_color", colors[colorPicker.selectedItemPosition])
-                for (i in 0 until content.childCount) {
-                    val v = content.getChildAt(i)
-                    if (v is SeekBar) {
-                        val key = v.tag as String
-                        val min = when (key) { "island_scale" -> 70; "island_opacity" -> 30; "island_x" -> -500; else -> 0 }
-                        editor.putInt(key, v.progress + min)
-                    }
-                }
-                editor.apply()
-                sendBroadcast(Intent(DynamicIslandService.ACTION_STYLE).setPackage(packageName))
-                reply("تنظیمات داینامیک آیلند ذخیره شد.")
-            }.setNegativeButton("لغو", null).show()
-    }
-
-    private fun toggleDynamicIsland() {
-        val enabled = prefs.getBoolean("dynamic_island_enabled", false)
-        if (enabled) {
-            stopService(Intent(this, DynamicIslandService::class.java))
-            prefs.edit().putBoolean("dynamic_island_enabled", false).apply()
-            reply("نمایشگر شناور JARVIS خاموش شد.")
-            return
-        }
-        if (android.os.Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
-            AlertDialog.Builder(this).setTitle("اجازه نمایش روی برنامه‌ها")
-                .setMessage("برای نمایش داینامیک آیلند روی برنامه‌های دیگر، مجوز «نمایش روی سایر برنامه‌ها» را فعال کن. این مجوز فقط برای نمایش نوار شناور JARVIS استفاده می‌شود.")
-                .setPositiveButton("رفتن به تنظیمات") { _, _ ->
-                    try { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName))) }
-                    catch (_: Exception) { openSettings(Settings.ACTION_SETTINGS) }
-                }.setNegativeButton("فعلاً نه", null).show()
-            return
-        }
-        try {
-            val service = Intent(this, DynamicIslandService::class.java)
-            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
-            prefs.edit().putBoolean("dynamic_island_enabled", true).apply()
-            reply("نمایشگر شناور JARVIS فعال شد.")
-        } catch (e: Exception) {
-            reply("فعال‌سازی نمایشگر شناور ناموفق بود: " + (e.message ?: "خطای ناشناخته"))
-        }
-    }
-
     private fun showJarvisDiagnostics(share: Boolean) {
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -647,7 +789,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val localState = if (localAi.isLoaded()) "فعال و بارگذاری‌شده" else if (localModelFile.isFile) "فایل موجود، بارگذاری نشده" else "مدل دانلود نشده"
         val ttsState = if (!::tts.isInitialized) "ساخت‌نشده" else if (ttsReady) "آماده" else "آماده نیست"
         val wake = if (prefs.getBoolean("wake_mode_enabled", false)) "فعال (سرویس نیازمند بررسی)" else "خاموش"
-        val report = "گزارش سلامت JARVIS 1.8.6\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+        val report = "گزارش سلامت JARVIS 1.7.7\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
             "\nاندروید: " + android.os.Build.VERSION.RELEASE + " / API " + android.os.Build.VERSION.SDK_INT +
             "\nمیکروفون: " + (if (mic) "مجوز داده شده" else "مجوز داده نشده") +
             "\nدسترسی موسیقی: " + (if (music) "موجود" else "موجود نیست") +
@@ -721,110 +863,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setOnClickListener { action() }
     }
 
-    private fun formatChatMessage(raw: String): CharSequence {
-        var source = raw
-            .replace(Regex("(?i)<br\\s*/?>"), "\n")
-            .replace(Regex("<(https?://[^>\\s]+)>"), "$1")
-            .replace(Regex("</?(?:p|div|span|table|tr|td|th|ul|ol|li)[^>]*>", RegexOption.IGNORE_CASE), "\n")
-            .replace(Regex("<[^>]+>"), "")
-        source = source.lines().map { line ->
-            when {
-                line.trim().matches(Regex("\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)+\\|?")) -> ""
-                line.trimStart().startsWith("#") -> line.trimStart().replace(Regex("^#{1,6}\\s*"), "")
-                line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") -> line.replaceFirst(Regex("^\\s*[-*]\\s+"), "• ")
-                else -> line.replace(" | ", "   │   ").trimEnd()
-            }
-        }.joinToString("\n")
-        val out = android.text.SpannableStringBuilder(source)
-
-        fun replaceStyled(pattern: Regex, style: Any) {
-            val matches = pattern.findAll(out.toString()).toList().asReversed()
-            for (m in matches) {
-                val wholeStart = m.range.first
-                val wholeEnd = m.range.last + 1
-                val group = m.groups[1] ?: continue
-                val value = group.value
-                out.replace(wholeStart, wholeEnd, value)
-                out.setSpan(style, wholeStart, wholeStart + value.length,
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
-
-        // Fenced code blocks become clean monospaced blocks; language labels are not shown as code.
-        val fenced = Regex("```(?:[\\w+#.-]+)?[ \\t]*\\n?([\\s\\S]*?)```")
-        replaceStyled(fenced, android.text.style.TypefaceSpan("monospace"))
-        replaceStyled(Regex("`([^`\\n]+)`"), android.text.style.TypefaceSpan("monospace"))
-        replaceStyled(Regex("\\*\\*(.+?)\\*\\*", setOf(RegexOption.DOT_MATCHES_ALL)),
-            android.text.style.StyleSpan(android.graphics.Typeface.BOLD))
-        replaceStyled(Regex("(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)"),
-            android.text.style.StyleSpan(android.graphics.Typeface.ITALIC))
-
-        // Markdown links are converted to clickable Android links.
-        val links = Regex("\\[([^]\\n]+)]\\((https?://[^)\\s]+)\\)")
-        for (m in links.findAll(out.toString()).toList().asReversed()) {
-            val start = m.range.first
-            val label = m.groups[1]!!.value
-            val url = m.groups[2]!!.value
-            out.replace(start, m.range.last + 1, label)
-            out.setSpan(android.text.style.URLSpan(url), start, start + label.length,
-                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-
-        android.text.util.Linkify.addLinks(out, android.text.util.Linkify.WEB_URLS)
-        return out
-    }
-
     private fun addLog(who: String, message: String) {
         val wasNearBottom = if (::chatScroll.isInitialized) {
             val child = chatScroll.getChildAt(0)
             child == null || child.height - (chatScroll.scrollY + chatScroll.height) <= dp(48)
         } else true
-
-        // Keep the legacy text buffer for compatibility with existing diagnostics and reset logic.
-        log.append("\\n\\n$who: ")
-        log.append(formatChatMessage(message))
-        log.textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
-
-        if (::chatMessages.isInitialized) {
-            val fromUser = who == "شما" || who.equals("user", ignoreCase = true)
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = if (fromUser) Gravity.END else Gravity.START
-                setPadding(dp(2), dp(5), dp(2), dp(5))
+        log.append("\n\n$who: $message")
+        if (log.length() > 24000) log.text = log.text.toString().takeLast(16000)
+        if (::fullChatLog.isInitialized) {
+            val fullChild = if (::fullChatScroll.isInitialized) fullChatScroll.getChildAt(0) else null
+            val fullWasNearBottom = fullChild == null ||
+                fullChild.height - (fullChatScroll.scrollY + fullChatScroll.height) <= dp(48)
+            fullChatLog.append("\n\n$who: $message")
+            if (fullChatLog.length() > 24000) fullChatLog.text = fullChatLog.text.toString().takeLast(16000)
+            // Keep the user's reading position when they are reviewing older messages.
+            if (::fullChatScroll.isInitialized && fullWasNearBottom) {
+                fullChatScroll.post { fullChatScroll.fullScroll(View.FOCUS_DOWN) }
             }
-            val bubble = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(13), dp(9), dp(13), dp(10))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(if (fromUser) Color.rgb(29, 54, 91) else Color.rgb(29, 24, 54))
-                    cornerRadius = dp(17).toFloat()
-                    setStroke(dp(1), if (fromUser) Color.rgb(68, 127, 190) else Color.rgb(94, 78, 157))
-                }
-                elevation = dp(2).toFloat()
-            }
-            bubble.addView(TextView(this).apply {
-                text = if (fromUser) "شما" else "JARVIS"
-                textSize = 11f
-                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                setTextColor(if (fromUser) Color.rgb(150, 205, 255) else Color.rgb(190, 174, 255))
-                gravity = if (fromUser) Gravity.END else Gravity.START
-                maxWidth = (resources.displayMetrics.widthPixels * 0.80f).toInt()
-            })
-            bubble.addView(TextView(this).apply {
-                text = formatChatMessage(message)
-                textSize = 15f
-                setLineSpacing(dp(4).toFloat(), 1.02f)
-                setTextColor(Color.rgb(239, 237, 250))
-                textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
-                gravity = if (fromUser) Gravity.END else Gravity.START
-                movementMethod = android.text.method.LinkMovementMethod.getInstance()
-                linksClickable = true
-                maxWidth = (resources.displayMetrics.widthPixels * 0.80f).toInt()
-            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(3) })
-            row.addView(bubble, LinearLayout.LayoutParams(-2, -2))
-            chatMessages.addView(row, LinearLayout.LayoutParams(-1, -2))
         }
-
         // Keep the newest message in view unless the user is deliberately reading older messages.
         if (::chatScroll.isInitialized && wasNearBottom) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
@@ -1007,6 +1063,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onResume()
         activityVisible = true
         updatePermissionStatus()
+        refreshAutoSmsToggle()
         scanGrantedDownloadFolder()
         if (!wakeReceiverRegistered) {
             ContextCompat.registerReceiver(this, wakeDetectedReceiver,
@@ -1061,19 +1118,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun toggleLiveMode() {
         if (liveModeActive) {
-            liveModeActive = false
-            setLiveAudioCommunicationMode(false)
-            cancelLiveRestart()
-            androidRecognitionActive = false
-            destroySpeechRecognizer()
-            setJarvisMode(JarvisOrbView.Mode.IDLE)
-            status.text = "گفتگوی زنده متوقف شد"
+            stopLiveMode()
             return
         }
         liveModeActive = true
         setLiveAudioCommunicationMode(true)
-        status.text = "گفتگوی زنده فعال شد؛ حذف پژواک بلندگو فعال شد؛ صحبت کن…"
+        setContentView(liveRoot)
+        liveStatus.text = "گفتگوی زنده فعال شد؛ حذف پژواک صدا فعال است…"
+        setJarvisMode(JarvisOrbView.Mode.LISTENING)
         beginListening()
+    }
+
+    private fun stopLiveMode() {
+        liveModeActive = false
+        setLiveAudioCommunicationMode(false)
+        cancelLiveRestart()
+        if (androidRecognitionActive) {
+            androidRecognitionActive = false
+            destroySpeechRecognizer()
+        }
+        setJarvisMode(JarvisOrbView.Mode.IDLE)
+        if (::liveStatus.isInitialized) liveStatus.text = "گفتگوی زنده متوقف شد"
+        if (::homeRoot.isInitialized) setContentView(homeRoot)
     }
 
     private fun cancelLiveRestart() {
@@ -1082,10 +1148,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun scheduleLiveRestart() {
-        if (!liveModeActive || !activityVisible || isFinishing || (::tts.isInitialized && tts.isSpeaking)) return
+        if (!liveModeActive || !activityVisible || isFinishing ||
+            (::tts.isInitialized && tts.isSpeaking) || prefs.getBoolean("tts_playback_active", false)) return
         cancelLiveRestart()
         liveRestartRunnable = Runnable {
-            if (liveModeActive && activityVisible && !isFinishing && !androidRecognitionActive && !voiceCaptureActive.get()) {
+            if (liveModeActive && activityVisible && !isFinishing && !androidRecognitionActive && !voiceCaptureActive.get() &&
+                (!::tts.isInitialized || !tts.isSpeaking) && !prefs.getBoolean("tts_playback_active", false)) {
                 beginListening()
             }
         }
@@ -1093,9 +1161,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun beginListening() {
-        // Android's external recognizer cannot expose a controllable echo-canceller reference.
-        // Never start it while JARVIS speaker playback is active.
-        if (::tts.isInitialized && tts.isSpeaking) return
+        // Never feed JARVIS speaker output back into its own recognizer.
+        if ((::tts.isInitialized && tts.isSpeaking) || prefs.getBoolean("tts_playback_active", false)) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), requestMic)
             return
@@ -1104,8 +1171,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "در حال شنیدن یا تبدیل گفتار هستم؛ کمی صبر کن…"
             return
         }
-        // Prefer Android's Persian speech service for a fast response. Whisper remains the offline fallback.
-        if (SpeechRecognizer.isRecognitionAvailable(this)) {
+        // Live mode prefers AudioRecord + platform AEC/NoiseSuppressor through VOICE_COMMUNICATION.
+        // Android SpeechRecognizer is used only when Whisper is not available.
+        if (liveModeActive && whisper.isLoaded()) {
+            startWhisperFallback()
+        } else if (SpeechRecognizer.isRecognitionAvailable(this)) {
             startAndroidSpeechRecognition()
         } else {
             startWhisperFallback()
@@ -1146,7 +1216,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 override fun onRmsChanged(rmsdB: Float) {
                     val level = ((rmsdB + 2f) / 14f).coerceIn(0f, 1f)
-                    runOnUiThread { if (androidRecognitionActive && ::orbView.isInitialized) orbView.setAudioLevel(level) }
+                    runOnUiThread { if (androidRecognitionActive && ::orbView.isInitialized) setOrbAudioLevel(level) }
                 }
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
@@ -1176,7 +1246,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         androidRecognitionActive = false
                         destroySpeechRecognizer()
                         if (text.length >= 2) {
-                            if (::orbView.isInitialized) orbView.setAudioLevel(0f)
+                            if (::orbView.isInitialized) setOrbAudioLevel(0f)
                             addLog("شما", text)
                             addConversationMessage("user", text)
                             handleCommand(text)
@@ -1244,11 +1314,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
         speechRecognizer = null
-        if (::orbView.isInitialized) orbView.setAudioLevel(0f)
+        if (::orbView.isInitialized) setOrbAudioLevel(0f)
     }
 
     private fun startWhisperFallback() {
-        if (::tts.isInitialized && tts.isSpeaking) return
+        if ((::tts.isInitialized && tts.isSpeaking) || prefs.getBoolean("tts_playback_active", false)) return
         if (voiceCaptureActive.get()) return
         if (!WhisperEngine.isAvailable()) {
             reply("سرویس گفتار اندروید در دسترس نیست و موتور آفلاین Whisper هم فعال نیست.")
@@ -1270,7 +1340,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun captureAndTranscribe() {
-        if (!activityVisible || !whisper.isLoaded() || (::tts.isInitialized && tts.isSpeaking)) return
+        if (!activityVisible || !whisper.isLoaded()) return
         if (!voiceCaptureActive.compareAndSet(false, true)) {
             status.text = "در حال پردازش صدای قبلی هستم…"
             return
@@ -1338,7 +1408,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         }
                         elapsedMs += n * 1000 / rate
                         val level = (rms / 5000f).coerceIn(0f, 1f)
-                        runOnUiThread { if (::orbView.isInitialized) orbView.setAudioLevel(level) }
+                        runOnUiThread { if (::orbView.isInitialized) setOrbAudioLevel(level) }
                     }
                     if (!started) throw IllegalStateException("صدای واضحی دریافت نشد؛ نزدیک‌تر و بلندتر صحبت کن.")
                     if (recordingStarted && recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
@@ -1349,7 +1419,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     if (audio.size < rate * 1 / 2) throw IllegalStateException("صدای ضبط‌شده کوتاه بود؛ دوباره بگو.")
                     runOnUiThread {
                         if (::orbView.isInitialized) {
-                            orbView.setAudioLevel(0f)
+                            setOrbAudioLevel(0f)
                             setJarvisMode(JarvisOrbView.Mode.THINKING)
                         }
                         status.text = "در حال تبدیل صدای فارسی به متن…"
@@ -1384,7 +1454,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     voiceCaptureActive.set(false)
                     runOnUiThread {
                         if (::orbView.isInitialized) {
-                            orbView.setAudioLevel(0f)
+                            setOrbAudioLevel(0f)
                             if (!::tts.isInitialized || !tts.isSpeaking) {
                                 setJarvisMode(JarvisOrbView.Mode.IDLE)
                             }
@@ -1728,33 +1798,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return manager.getRunningServices(Int.MAX_VALUE).any { it.service.className == WakeWordService::class.java.name }
     }
 
-    private fun showWakePhraseSettings() {
-        val current = prefs.getString("wake_phrase", "جارویس").orEmpty()
-        val field = EditText(this).apply {
-            setText(current)
-            hint = "مثلاً جارویس یا دستیار"
-            textSize = 16f
-            inputType = android.text.InputType.TYPE_CLASS_TEXT
-            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("عبارت اختصاصی بیدارباش")
-            .setMessage("عبارت پیش‌فرض «جارویس» و عبارت جایگزین «بیدار شو» همیشه فعال می‌مانند. عبارت دلخواهت هم به آن‌ها اضافه می‌شود. برای استفاده، سرویس گوش‌به‌زنگ را یک‌بار خاموش و دوباره روشن کن.")
-            .setView(field)
-            .setPositiveButton("ذخیره") { _, _ ->
-                val phrase = field.text.toString().trim()
-                if (phrase.length < 2) {
-                    reply("عبارت بیدارباش باید حداقل دو نویسه داشته باشد.")
-                } else {
-                    prefs.edit().putString("wake_phrase", phrase).apply()
-                    reply("عبارت بیدارباش ذخیره شد. برای اعمال آن، گوش‌به‌زنگ را خاموش و دوباره روشن کن.")
-                }
-            }
-            .setNegativeButton("لغو", null)
-            .show()
-    }
-
     private fun showTtsEnginePicker() {
         val services = try {
             packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.MATCH_ALL)
@@ -2019,6 +2062,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             retryTtsInitialization()
             return
         }
+        // Evaluate compound weather-to-SMS commands before the generic weather handler,
+        // otherwise the weather lookup consumes the request and the SMS action never runs.
+        if (handleConditionalWeatherSms(raw)) return
+        if (handleDirectWeatherQuery(raw)) return
+        if (handleBackgroundWebSearch(raw)) return
+        val callRequest = parseCallRequest(raw)
+        if (callRequest != null) { beginCallFlow(callRequest); return }
         val smsRequest = parseSmsRequest(raw)
         if (smsRequest != null) { beginSmsFlow(smsRequest.first, smsRequest.second); return }
         if (q.contains("پیام بده") || q.contains("پیامک بده") || q.contains("اس ام اس بده")) {
@@ -2029,6 +2079,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (isMusicControlRequest(q)) {
+            if (!prefs.getBoolean("music_playback_enabled", true)) {
+                reply("پخش و کنترل موسیقی خاموش است؛ آن را از تنظیمات روشن کن.")
+                return
+            }
             when {
                 q.contains("بعدی") || q.contains("next") -> sendMusicControl(MusicPlaybackService.ACTION_NEXT)
                 q.contains("قبلی") -> sendMusicControl(MusicPlaybackService.ACTION_PREVIOUS)
@@ -2039,6 +2093,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (isMusicPlayRequest(q)) {
+            if (!prefs.getBoolean("music_playback_enabled", true)) {
+                reply("پخش موسیقی خاموش است؛ آن را از تنظیمات روشن کن.")
+                return
+            }
             playRandomLocalMusic()
             return
         }
@@ -2071,7 +2129,81 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
 
-    // SMS is deliberately handed to the system messaging app; JARVIS never sends silently.
+    private fun handleDirectWeatherQuery(raw: String): Boolean {
+        val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
+        if (!listOf("هواشناسی", "آب و هوا", "اب و هوا", "وضعیت هوا").any { q.contains(it) }) return false
+        if (!prefs.getBoolean("weather_lookup_enabled", true)) {
+            reply("جست‌وجوی هواشناسی خاموش است؛ آن را از تنظیمات روشن کن.")
+            return true
+        }
+        val city = Regex("""(?:برای|در)\s+(.+?)(?:\s+(?:رو|را))?(?:\s+(?:چک|بررسی|ببین))?$""").find(q)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotBlank() } ?: prefs.getString("weather_city", "").orEmpty().trim()
+        if (city.isBlank()) { reply("نام شهر را بگو؛ مثلاً: هواشناسی ورای را چک کن."); return true }
+        reply("در حال بررسی آب‌وهوای $city…")
+        automationExecutor.execute {
+            try {
+                val lookupCity = if (normalize(city).contains("ورای")) "Varavi" else city
+                val encoded = java.net.URLEncoder.encode(lookupCity, "UTF-8")
+                val geo = fetchJson("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=5&language=fa&format=json")
+                val results = geo.optJSONArray("results") ?: throw IllegalStateException("شهر پیدا نشد")
+                val place = (0 until results.length()).mapNotNull { results.optJSONObject(it) }.firstOrNull { normalize(it.optString("name")).contains(normalize(city)) } ?: results.optJSONObject(0) ?: throw IllegalStateException("شهر پیدا نشد")
+                val lat = place.optDouble("latitude", Double.NaN); val lon = place.optDouble("longitude", Double.NaN)
+                if (!lat.isFinite() || !lon.isFinite()) throw IllegalStateException("مختصات شهر نامعتبر است")
+                val forecast = fetchJson("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum&forecast_days=2&timezone=auto")
+                val daily = forecast.optJSONObject("daily") ?: throw IllegalStateException("پیش‌بینی موجود نیست")
+                val i = if (q.contains("فردا")) 1 else 0
+                val low = daily.optJSONArray("temperature_2m_min")?.optDouble(i, Double.NaN) ?: Double.NaN
+                val high = daily.optJSONArray("temperature_2m_max")?.optDouble(i, Double.NaN) ?: Double.NaN
+                val chance = daily.optJSONArray("precipitation_probability_max")?.optInt(i, 0) ?: 0
+                val amount = daily.optJSONArray("precipitation_sum")?.optDouble(i, 0.0) ?: 0.0
+                val code = daily.optJSONArray("weather_code")?.optInt(i, -1) ?: -1
+                val condition = when (code) { 0 -> "صاف"; 1,2 -> "کمی ابری"; 3 -> "ابری"; 45,48 -> "مه‌آلود"; 51,53,55,56,57 -> "نم‌نم باران"; 61,63,65,66,67,80,81,82 -> "بارانی"; 71,73,75,77,85,86 -> "برفی"; 95,96,99 -> "احتمال رعدوبرق"; else -> "متغیر" }
+                val name = place.optString("name", city)
+                val result = "$name، ${if (i == 1) "فردا" else "امروز"}: $condition؛ دما ${if (low.isFinite()) low.toInt() else "—"} تا ${if (high.isFinite()) high.toInt() else "—"} درجه، احتمال بارش $chance٪، مقدار بارش $amount میلی‌متر."
+                runOnUiThread { reply(result) }
+            } catch (e: Exception) { runOnUiThread { reply("هواشناسی $city دریافت نشد؛ ${e.message ?: "خطای ارتباط"}") } }
+        }
+        return true
+    }
+
+    private fun handleBackgroundWebSearch(raw: String): Boolean {
+        val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
+        val intent = q.contains("گوگل") || q.contains("سرچ کن") || q.contains("جستجو کن") || q.contains("جست‌وجو کن") || q.startsWith("بگرد دنبال")
+        if (!intent) return false
+        if (!prefs.getBoolean("web_search_enabled", true)) {
+            reply("جست‌وجوی وب خاموش است؛ آن را از تنظیمات روشن کن.")
+            return true
+        }
+        val query = q.replace(Regex("""^(?:لطفا|لطفاً)?\s*(?:برو\s+)?(?:(?:تو|در|به)\s+)?گوگل\s*"""), "")
+            .replace(Regex("""^(?:لطفا|لطفاً)?\s*(?:جستجو|جست‌وجو|سرچ)\s*(?:کن|بکن)?\s*"""), "")
+            .replace(Regex("""\s+(?:جستجو|جست‌وجو|سرچ)\s*(?:کن|بکن)?$"""), "")
+            .replace(Regex("""\s+(?:در|تو)\s+گوگل$"""), "").trim()
+        if (query.isBlank()) { reply("موضوع جست‌وجو را هم بگو."); return true }
+        reply("در حال جست‌وجوی «$query»؛ نتیجه را همین‌جا می‌نویسم.")
+        automationExecutor.execute {
+            try {
+                val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+                val connection = (java.net.URL("https://html.duckduckgo.com/html/?q=$encoded").openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 5000; readTimeout = 9000; setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36") }
+                val html = try { connection.inputStream.bufferedReader().use { it.readText() } } finally { connection.disconnect() }
+                val results = Regex("""(?is)<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>""").findAll(html).take(5).map { m ->
+                    val url = decodeHtml(m.groupValues[1]); val title = decodeHtml(m.groupValues[2].replace(Regex("<[^>]+>"), "")).trim()
+                    val tail = html.substring(m.range.last + 1, (m.range.last + 1800).coerceAtMost(html.length))
+                    val snippet = Regex("""(?is)<a[^>]*class="result__snippet"[^>]*>(.*?)</a>""").find(tail)?.groupValues?.get(1)?.replace(Regex("<[^>]+>"), "")?.let { decodeHtml(it).trim() }.orEmpty()
+                    if (title.isBlank()) null else "• $title${if (snippet.isNotBlank()) "\\n$snippet" else ""}\\n$url"
+                }.filterNotNull().toList()
+                val answer = if (results.isEmpty()) "نتیجه قابل‌نمایشی پیدا نشد؛ عبارت دقیق‌تری امتحان کن." else "نتایج جست‌وجوی «$query»:\\n\\n" + results.joinToString("\\n\\n")
+                runOnUiThread { reply(answer) }
+            } catch (e: Exception) { runOnUiThread { reply("جست‌وجوی وب ناموفق بود؛ ${e.message ?: "خطای ارتباط"}") } }
+        }
+        return true
+    }
+
+    private fun fetchJson(address: String): JSONObject {
+        val connection = (java.net.URL(address).openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 5000; readTimeout = 9000; setRequestProperty("Accept", "application/json") }
+        return try { val code = connection.responseCode; val stream = if (code in 200..299) connection.inputStream else connection.errorStream; val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty(); if (code !in 200..299) throw IllegalStateException("HTTP $code"); JSONObject(body) } finally { connection.disconnect() }
+    }
+
+    private fun decodeHtml(value: String): String = value.replace("&amp;", "&").replace("&quot;", "\"").replace("&#x27;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace(Regex("&#(\\d+);")) { m -> m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: "" }
+    // SMS sending is available only when the user explicitly enables the feature and grants Android permission.
     private fun parseSmsRequest(raw: String): Pair<String, String>? {
         val q = normalize(raw).replace(Regex("[،,؛;]+"), " ").replace(Regex("\\s+"), " ").trim()
         val recipientMatch = Regex("""به\s+(.+?)\s+(?:پیام\s*بده|پیامک\s*بده|اس\s*ام\s*اس\s*بده)""").find(q)
@@ -2086,13 +2218,260 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         return Pair(recipient, body)
     }
 
+    private fun refreshAutoSmsToggle() {
+        val control = autoSmsToggleButton ?: return
+        val active = prefs.getBoolean("auto_sms_enabled", false) &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+        refreshFeatureToggle(control, "ارسال خودکار پیامک", active)
+    }
+
+    private fun refreshFeatureToggle(control: Button?, label: String, active: Boolean) {
+        if (control == null) return
+        control.text = "$label   •   " + if (active) "ON" else "OFF"
+        control.background = android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            if (active) intArrayOf(Color.rgb(18, 125, 74), Color.rgb(20, 92, 63))
+            else intArrayOf(Color.rgb(164, 43, 53), Color.rgb(111, 32, 49))
+        ).apply {
+            cornerRadius = dp(13).toFloat()
+            setStroke(dp(1), if (active) Color.rgb(75, 210, 135) else Color.rgb(235, 105, 115))
+        }
+    }
+
+    private fun toggleAutoReply() {
+        if (prefs.getBoolean("auto_reply_enabled", false)) {
+            prefs.edit().putBoolean("auto_reply_enabled", false).apply()
+            reply("پاسخ خودکار پیامک دریافتی خاموش شد.")
+            return
+        }
+        if (!prefs.getBoolean("auto_sms_enabled", false)) {
+            reply("ابتدا ارسال خودکار پیامک را روشن کن.")
+            return
+        }
+        val required = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS)
+        val missing = required.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) {
+            prefs.edit().putBoolean("auto_reply_enabled", true).apply()
+            reply(if (agentCore.isOnlineConfigured()) "پاسخ خودکار پیامک روشن شد." else "پاسخ خودکار روشن شد؛ برای ساخت پاسخ هوشمند، اتصال هوش آنلاین را هم تنظیم کن.")
+        } else ActivityCompat.requestPermissions(this, missing.toTypedArray(), requestAutoReplyPermissions)
+    }
+
+    private fun toggleDirectCall() {
+        if (prefs.getBoolean("call_direct_enabled", false)) {
+            prefs.edit().putBoolean("call_direct_enabled", false).apply()
+            reply("تماس مستقیم خاموش شد.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("call_direct_enabled", true).apply()
+            reply("تماس مستقیم روشن شد.")
+        } else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CALL_PHONE), requestCallPermission)
+    }
+
+    private fun toggleOnlineAi() {
+        val enabled = !prefs.getBoolean("online_ai_enabled", true)
+        prefs.edit().putBoolean("online_ai_enabled", enabled).apply()
+        reply(if (enabled) "هوش آنلاین فعال شد." else "هوش آنلاین خاموش شد؛ در صورت آماده‌بودن مدل محلی از آن استفاده می‌کنم.")
+    }
+
+    private fun toggleWeatherLookup() {
+        val enabled = !prefs.getBoolean("weather_lookup_enabled", true)
+        prefs.edit().putBoolean("weather_lookup_enabled", enabled).apply()
+        reply(if (enabled) "جست‌وجوی هواشناسی فعال شد." else "جست‌وجوی هواشناسی خاموش شد.")
+    }
+
+    private fun toggleWebSearch() {
+        val enabled = !prefs.getBoolean("web_search_enabled", true)
+        prefs.edit().putBoolean("web_search_enabled", enabled).apply()
+        reply(if (enabled) "جست‌وجوی وب فعال شد." else "جست‌وجوی وب خاموش شد.")
+    }
+
+    private fun toggleMusicPlayback() {
+        val enabled = !prefs.getBoolean("music_playback_enabled", true)
+        prefs.edit().putBoolean("music_playback_enabled", enabled).apply()
+        if (!enabled) sendMusicControl(MusicPlaybackService.ACTION_STOP)
+        reply(if (enabled) "پخش موسیقی فعال شد." else "پخش موسیقی خاموش شد و در صورت اجرا متوقف شد.")
+    }
+
+    private fun toggleGitHubIntegration() {
+        val enabled = !prefs.getBoolean("github_integration_enabled", true)
+        prefs.edit().putBoolean("github_integration_enabled", enabled).apply()
+        reply(if (enabled) "اتصال GitHub فعال شد." else "اتصال GitHub خاموش شد؛ توکن ذخیره‌شده حذف نمی‌شود.")
+    }
+
+    private fun toggleConditionalCommands() {
+        val enabled = !prefs.getBoolean("conditional_commands_enabled", false)
+        prefs.edit().putBoolean("conditional_commands_enabled", enabled).apply()
+        reply(if (enabled) "فرمان‌های شرطی روشن شد. شهر هواشناسی را در تنظیمات مشخص کن." else "فرمان‌های شرطی خاموش شد.")
+    }
+
+    private fun toggleAutoSms() {
+        val enabled = prefs.getBoolean("auto_sms_enabled", false)
+        if (enabled) {
+            prefs.edit().putBoolean("auto_sms_enabled", false).putBoolean("auto_reply_enabled", false).apply()
+            refreshFeatureToggle(autoReplyToggleButton, "پاسخ خودکار پیامک دریافتی", false)
+            reply("ارسال خودکار پیامک و پاسخ خودکار خاموش شد.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("auto_sms_enabled", true).apply()
+            reply("ارسال خودکار پیامک روشن شد.")
+            return
+        }
+        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), requestSmsSendPermission)
+    }
+
+    private fun showWeatherCitySettings() {
+        val field = EditText(this).apply {
+            setText(prefs.getString("weather_city", "").orEmpty())
+            hint = "مثلاً ورای یا لامرد"
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this).setTitle("شهر پیش‌بینی هوا")
+            .setMessage("نام شهر را وارد کن تا فرمان‌های شرطی، پیش‌بینی فردا را از سرویس Open-Meteo بررسی کنند.")
+            .setView(field)
+            .setPositiveButton("ذخیره") { _, _ ->
+                val city = field.text.toString().trim()
+                if (city.length >= 2) {
+                    prefs.edit().putString("weather_city", city).apply()
+                    reply("شهر هواشناسی روی $city تنظیم شد.")
+                } else reply("نام شهر معتبر نیست.")
+            }.setNegativeButton("لغو", null).show()
+    }
+
+    private fun showCallCapabilityInfo() {
+        AlertDialog.Builder(this).setTitle("محدودیت تماس در اندروید")
+            .setMessage("JARVIS می‌تواند با مجوز تو شماره مخاطب را پیدا کند و تماس را آغاز کند. اندروید ۱۵ به برنامه‌های عادی اجازه تزریق مطمئن صدای TTS به مسیر مکالمه تلفنی یا شنیدن آزادانه صدای طرف مقابل را نمی‌دهد؛ بنابراین گفت‌وگوی دوطرفه خودکار تضمین‌پذیر نیست.")
+            .setPositiveButton("متوجه شدم", null).show()
+    }
+
+    private fun parseCallRequest(raw: String): String? {
+        val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
+        val match = Regex("""(?:به|با)\s+(.+?)\s+(?:زنگ\s*بزن|تماس\s*بگیر|تلفن\s*بزن)""").find(q) ?: return null
+        return match.groupValues[1].trim().takeIf { it.isNotBlank() }
+    }
+
+    private fun beginCallFlow(recipient: String) {
+        if (!prefs.getBoolean("call_direct_enabled", false)) {
+            reply("تماس مستقیم خاموش است؛ ابتدا آن را در تنظیمات روشن کن.")
+            return
+        }
+        pendingCallRecipient = recipient
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), requestCallContacts)
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CALL_PHONE), requestCallPermission)
+            return
+        }
+        performContactCall(recipient)
+    }
+
+    private fun performContactCall(recipient: String) {
+        if (recipient.isBlank()) return
+        data class Match(val name: String, val number: String, val score: Int)
+        val target = normalize(recipient).replace(Regex("\\s+"), "")
+        val matches = mutableListOf<Match>()
+        try {
+            val projection = arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER)
+            contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI, projection, null, null, null)?.use { cursor ->
+                val nameCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numberCol = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameCol).orEmpty()
+                    val number = cursor.getString(numberCol).orEmpty()
+                    val normalized = normalize(name).replace(Regex("\\s+"), "")
+                    val score = when { normalized == target -> 100; normalized.startsWith(target) || target.startsWith(normalized) -> 80; normalized.contains(target) -> 60; else -> 0 }
+                    if (score > 0 && number.isNotBlank()) matches.add(Match(name, number, score))
+                }
+            }
+        } catch (e: Exception) { reply("خواندن مخاطب ممکن نشد: ${e.message ?: "خطای دسترسی"}"); return }
+        val best = matches.sortedByDescending { it.score }.distinctBy { it.number }
+        if (best.isEmpty()) { reply("مخاطب «$recipient» پیدا نشد."); return }
+        if (best.size > 1 && best[0].score == best[1].score) {
+            AlertDialog.Builder(this).setTitle("کدام مخاطب؟")
+                .setItems(best.take(8).map { "${it.name} • ${it.number}" }.toTypedArray()) { _, which -> placeDirectCall(best[which].number, best[which].name) }
+                .setNegativeButton("لغو", null).show()
+            return
+        }
+        placeDirectCall(best.first().number, best.first().name)
+    }
+
+    private fun placeDirectCall(number: String, name: String) {
+        if (!prefs.getBoolean("call_direct_enabled", false) || ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            reply("قابلیت تماس یا مجوز تماس فعال نیست."); return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_CALL, Uri.fromParts("tel", number, null)))
+            reply("در حال تماس با $name. به‌دلیل محدودیت اندروید، متن دلخواه را باید خودت در تماس بگویی.")
+        } catch (e: Exception) { reply("شروع تماس ممکن نشد: ${e.message ?: "خطای تماس"}") }
+    }
+
+    private fun handleConditionalWeatherSms(raw: String): Boolean {
+        val q = normalize(raw).replace(Regex("\\s+"), " ").trim()
+        val looksConditional = (q.contains("اگر") || q.contains("اگه")) && q.contains("فردا") &&
+            (q.contains("بارون") || q.contains("باران") || q.contains("بارندگی")) && q.contains("پیام")
+        if (!looksConditional) return false
+        if (!prefs.getBoolean("weather_lookup_enabled", true)) { reply("جست‌وجوی هواشناسی خاموش است؛ فرمان شرطی اجرا نشد."); return true }
+        if (!prefs.getBoolean("conditional_commands_enabled", false)) { reply("فرمان‌های شرطی خاموش است؛ آن را در تنظیمات روشن کن."); return true }
+        if (!prefs.getBoolean("auto_sms_enabled", false)) { reply("برای اجرای این فرمان، ارسال خودکار پیامک باید روشن باشد."); return true }
+        val cityFromCommand = Regex("""(?:هواشناسی|آب\s*و\s*هوا).*?(?:برای|در)\s+(.+?)\s+(?:رو|را)?\s*(?:چک|بررسی)""").find(q)?.groupValues?.get(1)?.trim()
+        val city = cityFromCommand?.takeIf { it.isNotBlank() } ?: prefs.getString("weather_city", "").orEmpty().trim()
+        if (city.isBlank()) { reply("ابتدا شهر پیش‌بینی هوا را در تنظیمات مشخص کن یا نام شهر را در فرمان بگو."); return true }
+        val match = Regex("""(?:اگر|اگه).*?فردا.*?(?:بارون|باران|بارندگی).*?(?:به|برای)\s+(.+?)\s+(?:پیام\s*بده|پیامک\s*بده).*?(?:بنویس|متن(?:ش)?|بگو)\s*[:：،,-]*\s*(.+)$""").find(q)
+        if (match == null) { reply("فرمان را کامل بگو؛ مثال: اگر فردا باران می‌آید به یعقوب پیام بده بنویس نمیام سر کار."); return true }
+        val recipient = match.groupValues[1].trim()
+        val body = match.groupValues[2].trim()
+        status.text = "در حال بررسی پیش‌بینی فردا برای $city…"
+        automationExecutor.execute {
+            try {
+                val encoded = java.net.URLEncoder.encode(city, "UTF-8")
+                val geoUrl = java.net.URL("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=1&language=fa&format=json")
+                val geo = (geoUrl.openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 5000; readTimeout = 8000 }.let { conn ->
+                    try { conn.inputStream.bufferedReader().use { JSONObject(it.readText()) } } finally { conn.disconnect() }
+                }
+                val place = geo.optJSONArray("results")?.optJSONObject(0) ?: throw IllegalStateException("شهر در سرویس هواشناسی پیدا نشد.")
+                val lat = place.optDouble("latitude", Double.NaN)
+                val lon = place.optDouble("longitude", Double.NaN)
+                if (!lat.isFinite() || !lon.isFinite()) throw IllegalStateException("مختصات شهر دریافت نشد.")
+                val forecastUrl = java.net.URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&daily=precipitation_probability_max,precipitation_sum&forecast_days=2&timezone=auto")
+                val forecast = (forecastUrl.openConnection() as java.net.HttpURLConnection).apply { connectTimeout = 5000; readTimeout = 8000 }.let { conn ->
+                    try { conn.inputStream.bufferedReader().use { JSONObject(it.readText()) } } finally { conn.disconnect() }
+                }
+                val daily = forecast.optJSONObject("daily") ?: throw IllegalStateException("پیش‌بینی روزانه در دسترس نیست.")
+                val probability = daily.optJSONArray("precipitation_probability_max")?.optInt(1, 0) ?: 0
+                val amount = daily.optJSONArray("precipitation_sum")?.optDouble(1, 0.0) ?: 0.0
+                val rain = probability >= 50 || amount >= 0.5
+                runOnUiThread {
+                    if (rain) {
+                        reply("برای فردا در $city احتمال بارندگی $probability٪ و بارش پیش‌بینی‌شده ${amount} میلی‌متر است؛ پیام را ارسال می‌کنم.")
+                        beginSmsFlow(recipient, body)
+                    } else reply("برای فردا در $city بارندگی قابل‌توجهی پیش‌بینی نشده؛ پیامی ارسال نشد.")
+                }
+            } catch (e: Exception) {
+                runOnUiThread { reply("بررسی شرط هواشناسی ناموفق بود؛ هیچ پیامی ارسال نشد. ${e.message ?: "خطای سرویس"}") }
+            }
+        }
+        return true
+    }
+
     private fun beginSmsFlow(recipient: String, body: String) {
         if (recipient.isBlank() || body.isBlank()) return
+        if (!prefs.getBoolean("auto_sms_enabled", false)) {
+            reply("ارسال خودکار پیامک خاموش است؛ آن را از تنظیمات روشن کن.")
+            return
+        }
         pendingSmsRecipient = recipient
         pendingSmsBody = body
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), requestSmsContacts)
-            reply("برای پیدا کردن مخاطب، اجازه دسترسی به مخاطبین را تأیید کن.")
+            reply("برای پیدا کردن مخاطب، اجازه دسترسی به مخاطبین را بده.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), requestSmsSendPermission)
+            reply("برای ارسال پیامک، مجوز ارسال پیامک لازم است.")
             return
         }
         openSmsForContact(recipient, body)
@@ -2137,27 +2516,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (best.size > 1 && best[0].score <= secondScore) {
             val labels = best.take(8).map { it.name + "  •  " + it.number }.toTypedArray()
             AlertDialog.Builder(this).setTitle("کدام مخاطب؟")
-                .setItems(labels) { _, which -> launchSmsComposer(best[which].number, body, best[which].name) }
+                .setItems(labels) { _, which -> sendSmsAutomatically(best[which].number, body, best[which].name) }
                 .setNegativeButton("لغو", null).show()
             return
         }
         val chosen = best.first()
-        launchSmsComposer(chosen.number, body, chosen.name)
+        sendSmsAutomatically(chosen.number, body, chosen.name)
     }
 
-    private fun launchSmsComposer(number: String, body: String, contactName: String) {
+    private fun sendSmsAutomatically(number: String, body: String, contactName: String) {
+        if (!prefs.getBoolean("auto_sms_enabled", false)) {
+            reply("ارسال خودکار پیامک خاموش است؛ هیچ پیامی ارسال نشد.")
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            reply("مجوز ارسال پیامک در دسترس نیست؛ هیچ پیامی ارسال نشد.")
+            return
+        }
         try {
-            val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(number))).apply {
-                putExtra("sms_body", body)
-            }
-            if (intent.resolveActivity(packageManager) == null) {
-                reply("برنامه پیامک پیش‌فرض روی گوشی پیدا نشد.")
-                return
-            }
-            startActivity(intent)
-            reply("پیام برای " + contactName + " آماده شد. متن را بررسی کن و دکمه ارسال را خودت بزن.")
+            val manager = SmsManager.getDefault()
+            val parts = manager.divideMessage(body)
+            if (parts.size > 1) manager.sendMultipartTextMessage(number, null, parts, null, null)
+            else manager.sendTextMessage(number, null, body, null, null)
+            reply("درخواست ارسال پیامک به $contactName ثبت شد؛ تحویل نهایی به وضعیت شبکه و اپراتور بستگی دارد.")
         } catch (e: Exception) {
-            reply("بازکردن صفحه پیامک ممکن نشد: " + (e.message ?: "خطا"))
+            reply("ارسال پیامک به $contactName ناموفق بود: " + (e.message ?: "خطای ارسال"))
         }
     }
 
@@ -2348,8 +2731,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 while (conversation.length() > 0) conversation.remove(0)
                 prefs.edit().remove("conversation").apply()
                 log.text = "گفتگو پاک شد. من JARVIS هستم؛ چه کمکی از من برمی‌آید؟"
-                if (::chatMessages.isInitialized) chatMessages.removeAllViews()
-                addLog("JARVIS", "سلام، من JARVIS هستم؛ چه کمکی از من برمی‌آید؟")
                 reply("تاریخچه گفتگو پاک شد")
             }.setNegativeButton("لغو", null).show()
     }
@@ -2639,7 +3020,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun askLocal(prompt: String) {
-        val onlineConfigured = agentCore.isOnlineConfigured()
+        val onlineConfigured = prefs.getBoolean("online_ai_enabled", true) && agentCore.isOnlineConfigured()
         val localEnabled = prefs.getBoolean("local_ai_enabled", true)
         if (!onlineConfigured && (!localEnabled || !localAi.isLoaded())) {
             reply("برای گفت‌وگو باید اتصال هوش آنلاین را در تنظیمات وارد کنی یا مدل محلی را دانلود و فعال کنی.")
@@ -2647,32 +3028,25 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         status.text = if (onlineConfigured) "در حال اتصال امن به دستیار آنلاین…" else "در حال فکر کردن روی گوشی…"
         setJarvisMode(JarvisOrbView.Mode.THINKING)
+        val historySnapshot = try { JSONArray(conversation.toString()) } catch (_: Exception) { JSONArray() }
         executor.execute {
             try {
-                val historyText = buildString {
-                    val first = (conversation.length() - 8).coerceAtLeast(0)
-                    for (i in first until conversation.length()) {
-                        val item = conversation.optJSONObject(i) ?: continue
-                        val role = item.optString("role", "user")
-                        val content = item.optString("content", "").takeLast(900)
-                        append(if (role == "assistant") "JARVIS: " else "کاربر: ")
-                        append(content).append("\\n")
-                    }
-                }
                 val answer = if (onlineConfigured) {
                     try {
                         agentCore.askOnline(
-                            "تاریخچه کوتاه گفتگو:\\n$historyText\\nپیام جدید کاربر:\\n${prompt.take(4000)}"
+                            prompt.take(2400),
+                            maxOutputChars = 4500,
+                            history = historySnapshot
                         ).trim()
                     } catch (onlineError: Exception) {
                         if (!localEnabled || !localAi.isLoaded()) throw onlineError
                         runOnUiThread { status.text = "اتصال آنلاین ناموفق؛ تلاش با مدل محلی…" }
-                        val localPrompt = agentCore.buildLocalPrompt(prompt, conversation)
-                        localAi.generate(localPrompt, 220).trim()
+                        val localPrompt = agentCore.buildLocalPrompt(prompt, historySnapshot)
+                        localAi.generate(localPrompt, 180).trim()
                     }
                 } else {
                     val localPrompt = agentCore.buildLocalPrompt(prompt, conversation)
-                    localAi.generate(localPrompt, 220).trim()
+                    localAi.generate(localPrompt, 180).trim()
                 }
                 val cleaned = answer.replace(Regex("<think>[\\s\\S]*?</think>"), "").trim()
                 if (cleaned.isBlank()) throw IllegalStateException("پاسخ دستیار خالی بود.")
@@ -2739,8 +3113,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .show()
     }
 
-    private fun reply(message: String) { status.text = message; addLog("JARVIS", message); speak(message) }
+    private fun reply(message: String) { status.text = message; if (::liveStatus.isInitialized) liveStatus.text = message; addLog("JARVIS", message); speak(message) }
     private fun speak(message: String) {
+        if (::liveStatus.isInitialized) liveStatus.text = message
         if (!::tts.isInitialized) {
             pendingSpeech = message
             status.text = "پاسخ متنی آماده است؛ موتور صدای فارسی در حال راه‌اندازی است."
@@ -2754,7 +3129,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         lastSpeechText = message.trim()
-        setTtsPlaybackGuard(true)
+        // Lock microphone/wake capture as soon as playback is queued, not only after onStart.
+        prefs.edit().putBoolean("tts_playback_active", true).apply()
         lastTtsEvent = "درخواست پخش ارسال شد"
         lastTtsError = "ندارد"
         lastTtsAudioPeak = 0f
@@ -2770,7 +3146,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }, "jarvis_${System.nanoTime()}")
         } catch (_: Exception) { TextToSpeech.ERROR }
         if (result == TextToSpeech.ERROR) {
-            setTtsPlaybackGuard(false)
+            prefs.edit().putBoolean("tts_playback_active", false).apply()
+            cancelTtsPlaybackWatchdog()
             lastTtsEvent = "ارسال درخواست پخش ناموفق بود"
             lastTtsError = "TextToSpeech.speak returned ERROR"
             if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
@@ -2778,13 +3155,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
         } else {
             scheduleTtsPlaybackWatchdog()
-            // Listening restarts only after onDone, never during speaker playback.
+            // Live listening is restarted only from the TTS onDone callback.
         }
-    }
-
-    private fun setTtsPlaybackGuard(active: Boolean) {
-        getSharedPreferences("cht_ai", MODE_PRIVATE).edit()
-            .putBoolean("tts_playback_active", active).apply()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -2795,9 +3167,46 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             if (android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) startWakeServiceNow()
             else reply("مجوز اعلان داده نشد؛ برای نمایش اعلان دائمی باید آن را از تنظیمات مجاز کنی")
         }
+        if (requestCode == requestAutoReplyPermissions) {
+            val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED
+            prefs.edit().putBoolean("auto_reply_enabled", granted).apply()
+            refreshFeatureToggle(autoReplyToggleButton, "پاسخ خودکار پیامک دریافتی", granted && prefs.getBoolean("auto_sms_enabled", false))
+            reply(if (granted) "پاسخ خودکار پیامک دریافتی روشن شد؛ برای تولید پاسخ به اتصال هوش آنلاین نیاز دارد." else "مجوزهای لازم داده نشدند؛ پاسخ خودکار خاموش ماند.")
+            return
+        }
+        if (requestCode == requestCallPermission) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            prefs.edit().putBoolean("call_direct_enabled", granted).apply()
+            refreshFeatureToggle(directCallToggleButton, "تماس مستقیم با مخاطب", granted)
+            if (granted && pendingCallRecipient.isNotBlank()) {
+                val recipient = pendingCallRecipient
+                pendingCallRecipient = ""
+                beginCallFlow(recipient)
+            } else reply(if (granted) "تماس مستقیم فعال شد." else "مجوز تماس داده نشد؛ قابلیت خاموش ماند.")
+            return
+        }
+        if (requestCode == requestCallContacts) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) performContactCall(pendingCallRecipient)
+            else reply("برای پیدا کردن مخاطب، مجوز مخاطبین لازم است.")
+            return
+        }
         if (requestCode == requestSmsContacts) {
-            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) openSmsForContact(pendingSmsRecipient, pendingSmsBody)
-            else reply("بدون اجازه مخاطبین نمی‌توانم نام مخاطب را پیدا کنم.")
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) openSmsForContact(pendingSmsRecipient, pendingSmsBody)
+                else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.SEND_SMS), requestSmsSendPermission)
+            } else reply("بدون اجازه مخاطبین نمی‌توانم نام مخاطب را پیدا کنم.")
+            return
+        }
+        if (requestCode == requestSmsSendPermission) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+            prefs.edit().putBoolean("auto_sms_enabled", granted).apply()
+            refreshAutoSmsToggle()
+            refreshFeatureToggle(autoReplyToggleButton, "پاسخ خودکار پیامک دریافتی", granted && prefs.getBoolean("auto_reply_enabled", false))
+            if (granted) {
+                reply("مجوز ارسال پیامک داده شد و ارسال خودکار روشن شد.")
+                if (pendingSmsRecipient.isNotBlank() && pendingSmsBody.isNotBlank()) openSmsForContact(pendingSmsRecipient, pendingSmsBody)
+            } else reply("مجوز ارسال پیامک داده نشد؛ ارسال خودکار خاموش ماند.")
             return
         }
         if (requestCode == requestMusicPermission) {
@@ -2815,6 +3224,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun fallbackToDefaultTts(reason: String) {
+        prefs.edit().putBoolean("tts_playback_active", false).apply()
         cancelTtsPlaybackWatchdog()
         cancelTtsInitTimeout()
         val services = try {
@@ -2867,18 +3277,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } catch (_: Exception) { }
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
+                    prefs.edit().putBoolean("tts_playback_active", true).apply()
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار شروع شد"
                     lastTtsStartAt = System.currentTimeMillis()
-                    runOnUiThread { if (::orbView.isInitialized) { setJarvisMode(JarvisOrbView.Mode.SPEAKING); orbView.setAudioLevel(0.15f) } }
+                    runOnUiThread { if (::orbView.isInitialized) { setJarvisMode(JarvisOrbView.Mode.SPEAKING); setOrbAudioLevel(0.15f) } }
                 }
                 override fun onDone(utteranceId: String?) {
-                    setTtsPlaybackGuard(false)
+                    prefs.edit().putBoolean("tts_playback_active", false).apply()
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار کامل شد"
                     lastTtsDoneAt = System.currentTimeMillis()
                     runOnUiThread {
-                        if (::orbView.isInitialized) { orbView.setAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
+                        if (::orbView.isInitialized) { setOrbAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
                         if (wakePromptPending && activityVisible && !isFinishing) {
                             wakePromptPending = false
                             wakeCommandInProgress = true
@@ -2892,24 +3303,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
                 override fun onError(utteranceId: String?) {
-                    setTtsPlaybackGuard(false)
+                    prefs.edit().putBoolean("tts_playback_active", false).apply()
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "خطا هنگام پخش گفتار"
                     lastTtsError = "TTS engine reported playback error"
                     runOnUiThread {
-                        if (::orbView.isInitialized) { orbView.setAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
+                        if (::orbView.isInitialized) { setOrbAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
                         pendingSpeech = lastSpeechText
-                        if (true) {
-                            fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای دیگر…")
-                        } else {
-                            status.text = "موتور گفتار نتوانست صدا را پخش کند؛ گزارش سلامت را بررسی کن."
-                        }
+                        fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای دیگر…")
                         if (wakePromptPending && activityVisible && !isFinishing) {
                             wakePromptPending = false
                             wakeCommandInProgress = true
                             beginListening()
-                        } else if (liveModeActive && activityVisible && !isFinishing) {
-                            scheduleLiveRestart()
                         } else if (wakeMode && activityVisible && !isFinishing) {
                             wakeCommandInProgress = false
                             startWakeServiceNow()
@@ -2929,7 +3334,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                     val level = if (count == 0) 0f else (kotlin.math.sqrt(sum / count) / 12000.0).toFloat().coerceIn(0f, 1f)
                     lastTtsAudioPeak = maxOf(lastTtsAudioPeak, level)
-                    runOnUiThread { if (::orbView.isInitialized) orbView.setAudioLevel(level) }
+                    runOnUiThread { if (::orbView.isInitialized) setOrbAudioLevel(level) }
                 }
             })
             var result = tts.setLanguage(Locale.forLanguageTag("fa-IR"))
@@ -2971,7 +3376,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onDestroy() {
         cancelTtsInitTimeout()
         cancelTtsPlaybackWatchdog()
-        setTtsPlaybackGuard(false)
         if (modelReceiverRegistered) {
             try { unregisterReceiver(modelDownloadReceiver) } catch (_: Exception) { }
             modelReceiverRegistered = false

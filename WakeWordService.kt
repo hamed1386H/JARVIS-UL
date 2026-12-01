@@ -154,7 +154,7 @@ class WakeWordService : Service() {
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not enter recording state" }
 
             retryCount = 0
-            updateNotification("گوش‌به‌زنگ آفلاین فعال است؛ بگو جارویس")
+            updateNotification("گوش‌به‌زنگ آفلاین فعال است؛ بگو جارویس یا بیدار شو")
             val chunk = ShortArray(rate * 2)
 
             while (running.get() && !Thread.currentThread().isInterrupted) {
@@ -168,26 +168,18 @@ class WakeWordService : Service() {
                 if (!running.get() || Thread.currentThread().isInterrupted) break
                 if (offset == 0) continue
 
-                // Discard standby audio captured while JARVIS is speaking.
-                // Never pass speaker output to Whisper's wake-phrase detector.
-                if (getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
-                        .getBoolean("tts_playback_active", false)) continue
+                // Prevent JARVIS TTS speaker output from triggering its standby wake-word detector.
+                if (getSharedPreferences("cht_ai", Context.MODE_PRIVATE).getBoolean("tts_playback_active", false)) continue
+
                 val samples = FloatArray(offset) { chunk[it].toFloat() / 32768f }
                 val heard = engine.transcribe(samples).lowercase()
                     .replace("ي", "ی")
                     .replace("ك", "ک")
-                    .filter { it.isLetterOrDigit() }
-                val customPhrase = getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
-                    .getString("wake_phrase", "جارویس").orEmpty()
-                    .lowercase()
-                    .replace("ي", "ی")
-                    .replace("ك", "ک")
-                    .filter { it.isLetterOrDigit() }
-                val wakePhrases = listOf("جارویس", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن", "بیدارشو", customPhrase)
-                    .filter { it.length >= 2 }
+                    .replace(" ", "")
+                val wakePhrases = listOf("جارویس", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن", "بیدارشو", "بیدار")
                 if (wakePhrases.any { heard.contains(it) }) {
                     running.set(false)
-                    updateNotification("جارویس بیدار شد؛ برای فرمان دادن اعلان را لمس کن", wakeDetected = true)
+                    updateNotification("جارویس بیدار شد؛ اگر برنامه باز است فرمان را بگو، در غیر این صورت اعلان را لمس کن", wakeDetected = true)
                     sendBroadcast(Intent(ACTION_WAKE_DETECTED).setPackage(packageName))
                     break
                 }

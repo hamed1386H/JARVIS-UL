@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   pull_request:
     branches: [ main ]
-    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'DynamicIslandService.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'AndroidManifest.xml', 'launcher-res/**', '.github/workflows/build.yml' ]
+    paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'IncomingSmsReceiver.kt', 'DynamicIslandService.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'AndroidManifest.xml', 'launcher-res/**', '.github/workflows/build.yml' ]
   push:
     branches: [ main, master ]
     paths: [ 'JARVIS_v1.3_LocalAI_GitHub.zip', 'MainActivity.kt', 'DynamicIslandService.kt', 'LocalAiEngine.kt', 'JarvisAgentCore.kt', 'JarvisOrbView.kt', 'WhisperEngine.kt', 'jarvis_whisper.cpp', 'jarvis_llama.cpp', 'GitHubIntegration.kt', 'WakeWordService.kt', 'MusicPlaybackService.kt', 'CMakeLists.txt', 'launcher-res/**', '.github/workflows/build.yml' ]
@@ -37,6 +37,7 @@ jobs:
       - name: Apply latest in-app voice input implementation
         run: |
           install -D MainActivity.kt jarvis-source/app/src/main/java/com/chtai/assistant/MainActivity.kt
+          install -D IncomingSmsReceiver.kt jarvis-source/app/src/main/java/com/chtai/assistant/IncomingSmsReceiver.kt
           install -D DynamicIslandService.kt jarvis-source/app/src/main/java/com/chtai/assistant/DynamicIslandService.kt
           install -D JarvisNotificationListener.kt jarvis-source/app/src/main/java/com/chtai/assistant/JarvisNotificationListener.kt
           install -D LocalAiEngine.kt jarvis-source/app/src/main/java/com/chtai/assistant/LocalAiEngine.kt
@@ -112,8 +113,8 @@ jobs:
           if not gradle.exists():
               raise SystemExit('app/build.gradle not found in source archive')
           content = gradle.read_text()
-          content, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 186001', content, count=1)
-          content, name_count = re.subn(r'versionName\s+.*', "versionName '1.8.6+build.1'", content, count=1)
+          content, code_count = re.subn(r'versionCode\s+\d+', 'versionCode 186002', content, count=1)
+          content, name_count = re.subn(r'versionName\s+.*', "versionName '1.8.6+build.2'", content, count=1)
           if not code_count or not name_count:
               raise SystemExit('Could not update Android versionCode/versionName')
           gradle.write_text(content)
@@ -230,7 +231,7 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-1.8.6-build-1-update-apk
+          name: JARVIS-1.8.6-build-2-update-apk
           path: |
             jarvis-source/app/build/outputs/apk/debug/app-debug.apk
             jarvis-source/app/build/outputs/apk/release/app-release.apk
