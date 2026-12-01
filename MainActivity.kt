@@ -51,6 +51,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var liveOrbView: JarvisOrbView
     private lateinit var liveRoot: LinearLayout
     private lateinit var liveStatus: TextView
+    private lateinit var liveTranscriptView: TextView
     private lateinit var dynamicIsland: TextView
     private val voiceCaptureActive = java.util.concurrent.atomic.AtomicBoolean(false)
     private val whisperLoadActive = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -426,6 +427,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         liveOrbView = JarvisOrbView(this)
         liveOrbView.setOnClickListener { stopLiveMode() }
         liveRoot.addView(liveOrbView, LinearLayout.LayoutParams(-1, 0, 1f))
+        liveTranscriptView = TextView(this).apply {
+            text = "متن گفتار تو هنگام صحبت اینجا نمایش داده می‌شود…"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(226, 225, 248))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            minHeight = dp(52)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+            background = glass(Color.argb(190, 10, 8, 25), Color.rgb(74, 72, 145), 16)
+        }
+        liveRoot.addView(liveTranscriptView, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(8)
+            bottomMargin = dp(6)
+        })
         liveStatus = TextView(this).apply {
             text = "برای صحبت آماده‌ام…"
             textSize = 14f; gravity = Gravity.CENTER
@@ -1125,6 +1140,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setLiveAudioCommunicationMode(true)
         setContentView(liveRoot)
         liveStatus.text = "گفتگوی زنده فعال شد؛ حذف پژواک صدا فعال است…"
+        if (::liveTranscriptView.isInitialized) liveTranscriptView.text = "متن گفتار تو هنگام صحبت اینجا نمایش داده می‌شود…"
         setJarvisMode(JarvisOrbView.Mode.LISTENING)
         beginListening()
     }
@@ -1188,6 +1204,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             interruptionCommandHandled = false
             setJarvisMode(JarvisOrbView.Mode.LISTENING)
             status.text = "در حال گوش‌دادن؛ فارسی صحبت کن…"
+            if (::liveTranscriptView.isInitialized && liveModeActive) liveTranscriptView.text = "گوش می‌دهم… شروع به صحبت کن."
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     runOnUiThread { if (androidRecognitionActive) status.text = "JARVIS گوش می‌دهد؛ صحبت کن…" }
@@ -1233,6 +1250,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             confidence.indices.maxByOrNull { confidence[it] } ?: 0 else 0
                         val bestConfidence = confidence?.getOrNull(bestIndex) ?: -1f
                         val text = alternatives.getOrNull(bestIndex)?.trim().orEmpty()
+                        if (liveModeActive && ::liveTranscriptView.isInitialized && text.isNotBlank()) {
+                            liveTranscriptView.text = "شما: $text"
+                        }
                         androidRecognitionActive = false
                         destroySpeechRecognizer()
                         if (bestConfidence in 0f..0.34f) {
@@ -1253,6 +1273,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 override fun onPartialResults(partialResults: Bundle?) {
                     val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                    if (partial.isNotBlank()) {
+                        runOnUiThread {
+                            if (!androidRecognitionActive || isFinishing) return@runOnUiThread
+                            status.text = "در حال شنیدن: $partial"
+                            if (liveModeActive && ::liveTranscriptView.isInitialized) {
+                                liveTranscriptView.text = "شما: $partial"
+                            }
+                        }
+                    }
                     if (liveModeActive && ::tts.isInitialized && tts.isSpeaking && !interruptionCommandHandled &&
                         isLikelyUserInterruption(partial)) {
                         interruptionCommandHandled = true
@@ -2062,6 +2091,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun handleCommand(raw: String) {
         val q = normalize(raw).trim()
+        if (q.matches(Regex("^(سلام( خوبی| چطوری| حالت چطوره)?|خوبی|چطوری|صبح بخیر|عصر بخیر|شب بخیر|درود)$"))) {
+            reply("سلام! ممنون، خوبم. تو چطوری؟")
+            return
+        }
         if (q == "جارویس" || q == "هی جارویس" || q == "سلام جارویس" ||
             q == "جارویس بیدار شو" || q == "جارویس گوش کن") {
             reply("در خدمتم")
