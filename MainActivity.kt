@@ -1225,9 +1225,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         val confidence = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                         val bestIndex = if (confidence != null && confidence.size == alternatives.size)
                             confidence.indices.maxByOrNull { confidence[it] } ?: 0 else 0
+                        val bestConfidence = confidence?.getOrNull(bestIndex) ?: -1f
                         val text = alternatives.getOrNull(bestIndex)?.trim().orEmpty()
                         androidRecognitionActive = false
                         destroySpeechRecognizer()
+                        if (bestConfidence in 0f..0.34f) {
+                            reply("از گفتارت مطمئن نشدم؛ لطفاً یک‌بار دیگر واضح‌تر بگو.")
+                            return@runOnUiThread
+                        }
                         if (text.length >= 2) {
                             if (::orbView.isInitialized) setOrbAudioLevel(0f)
                             addLog("شما", text)
@@ -1266,8 +1271,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
             }
             recognizer.startListening(intent)
             cancelAndroidRecognitionTimeout()
@@ -1967,6 +1970,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         .replace("٠", "0").replace("١", "1").replace("٢", "2").replace("٣", "3").replace("٤", "4").replace("٥", "5").replace("٦", "6").replace("٧", "7").replace("٨", "8").replace("٩", "9")
         .replace("جارويس", "جارویس").replace("جاریس", "جارویس").replace("جارویث", "جارویس")
         .replace("اینستا گرام", "اینستاگرام").replace("واتس اپ", "واتساپ")
+        .replace("اهنگ", "آهنگ").replace("هوا شناسی", "هواشناسی")
         .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
         .replace(Regex("[،؛؟.!؟,:;]+"), " ")
         .replace(Regex("[\\t\\r\\n ]+"), " ").trim()
