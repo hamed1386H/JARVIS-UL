@@ -815,9 +815,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         log.append("\n\n$who: $message")
         if (log.length() > 24000) log.text = log.text.toString().takeLast(16000)
         if (::fullChatLog.isInitialized) {
+            val fullChild = if (::fullChatScroll.isInitialized) fullChatScroll.getChildAt(0) else null
+            val fullWasNearBottom = fullChild == null ||
+                fullChild.height - (fullChatScroll.scrollY + fullChatScroll.height) <= dp(48)
             fullChatLog.append("\n\n$who: $message")
             if (fullChatLog.length() > 24000) fullChatLog.text = fullChatLog.text.toString().takeLast(16000)
-            if (::fullChatScroll.isInitialized) fullChatScroll.post { fullChatScroll.fullScroll(View.FOCUS_DOWN) }
+            // Keep the user's reading position when they are reviewing older messages.
+            if (::fullChatScroll.isInitialized && fullWasNearBottom) {
+                fullChatScroll.post { fullChatScroll.fullScroll(View.FOCUS_DOWN) }
+            }
         }
         // Keep the newest message in view unless the user is deliberately reading older messages.
         if (::chatScroll.isInitialized && wasNearBottom) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
