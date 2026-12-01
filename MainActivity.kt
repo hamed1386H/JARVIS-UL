@@ -48,6 +48,9 @@ import kotlin.math.roundToInt
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
     private lateinit var orbView: JarvisOrbView
+    private lateinit var liveOrbView: JarvisOrbView
+    private lateinit var liveRoot: LinearLayout
+    private lateinit var liveStatus: TextView
     private lateinit var dynamicIsland: TextView
     private val voiceCaptureActive = java.util.concurrent.atomic.AtomicBoolean(false)
     private val whisperLoadActive = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -169,6 +172,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         wakeMode = prefs.getBoolean("wake_mode_enabled", false)
+        // Clear a stale playback lock left by a process death or interrupted TTS engine.
+        prefs.edit().putBoolean("tts_playback_active", false).apply()
         // Honor the saved engine, and discover AvaCore using both its package ID and service label.
         val ttsServices = try {
             packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.MATCH_ALL)
@@ -338,6 +343,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setContentView(root)
         homeRoot = root
         buildFullScreenChat()
+        buildLiveScreen()
     }
 
     private fun buildFullScreenChat() {
@@ -392,6 +398,45 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun buildLiveScreen() {
+        liveRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(2, 2, 10), Color.rgb(8, 5, 22), Color.rgb(1, 3, 12))
+            )
+        }
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = glass(Color.argb(232, 12, 10, 31), Color.rgb(74, 72, 145), 20)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+        header.addView(actionButton("‹", "بازگشت و توقف گفتگوی زنده") { stopLiveMode() },
+            LinearLayout.LayoutParams(dp(48), dp(48)))
+        header.addView(TextView(this).apply {
+            text = "JARVIS  ·  LIVE"; textSize = 17f; letterSpacing = 0.12f
+            gravity = Gravity.CENTER; setTextColor(Color.rgb(248, 247, 255))
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, -1, 1f))
+        header.addView(actionButton("■", "توقف گفتگوی زنده") { stopLiveMode() },
+            LinearLayout.LayoutParams(dp(48), dp(48)))
+        liveRoot.addView(header, LinearLayout.LayoutParams(-1, dp(60)))
+        liveOrbView = JarvisOrbView(this)
+        liveOrbView.setOnClickListener { stopLiveMode() }
+        liveRoot.addView(liveOrbView, LinearLayout.LayoutParams(-1, 0, 1f))
+        liveStatus = TextView(this).apply {
+            text = "برای صحبت آماده‌ام…"
+            textSize = 14f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(190, 195, 230))
+            setPadding(dp(8), dp(12), dp(8), dp(18))
+        }
+        liveRoot.addView(liveStatus, LinearLayout.LayoutParams(-1, -2))
+        liveRoot.addView(actionButton("توقف گفتگوی زنده", "پایان مکالمه زنده") { stopLiveMode() },
+            LinearLayout.LayoutParams(-1, dp(54)))
+    }
+
     private fun showFullScreenChat() {
         setContentView(fullChatRoot)
         fullChatInput.requestFocus()
@@ -403,6 +448,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showHomeScreen() {
+        if (liveModeActive) stopLiveMode()
         (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
             ?.hideSoftInputFromWindow(fullChatInput.windowToken, 0)
         fullChatInput.clearFocus()
@@ -488,8 +534,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         catch (e: Exception) { reply("باز کردن تنظیمات اعلان ناموفق بود: " + (e.message ?: "خطای ناشناخته")) }
     }
 
+    private fun setOrbAudioLevel(level: Float) {
+        if (::orbView.isInitialized) orbView.setAudioLevel(level)
+        if (::liveOrbView.isInitialized) liveOrbView.setAudioLevel(level)
+    }
+
     private fun setJarvisMode(mode: JarvisOrbView.Mode) {
         if (::orbView.isInitialized) orbView.setMode(mode)
+        if (::liveOrbView.isInitialized) liveOrbView.setMode(mode)
         if (!::dynamicIsland.isInitialized) return
         val label = when (mode) {
             JarvisOrbView.Mode.IDLE -> "●  JARVIS  ·  آماده‌باش"
@@ -547,6 +599,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val requestedText = lastSpeechText
         ttsPlaybackWatchdogRunnable = Runnable {
             if (lastSpeechText == requestedText && lastTtsEvent == "درخواست پخش ارسال شد") {
+                prefs.edit().putBoolean("tts_playback_active", false).apply()
                 // A failed TTS start must not leave the standby detector muted forever.
                 prefs.edit().putBoolean("tts_playback_active", false).apply()
                 lastTtsError = "موتور گفتار تا ۸ ثانیه شروع پخش را گزارش نکرد."
@@ -1064,19 +1117,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun toggleLiveMode() {
         if (liveModeActive) {
-            liveModeActive = false
-            setLiveAudioCommunicationMode(false)
-            cancelLiveRestart()
-            androidRecognitionActive = false
-            destroySpeechRecognizer()
-            setJarvisMode(JarvisOrbView.Mode.IDLE)
-            status.text = "گفتگوی زنده متوقف شد"
+            stopLiveMode()
             return
         }
         liveModeActive = true
         setLiveAudioCommunicationMode(true)
-        status.text = "گفتگوی زنده فعال شد؛ حذف پژواک بلندگو فعال شد؛ صحبت کن…"
+        setContentView(liveRoot)
+        liveStatus.text = "گفتگوی زنده فعال شد؛ حذف پژواک صدا فعال است…"
+        setJarvisMode(JarvisOrbView.Mode.LISTENING)
         beginListening()
+    }
+
+    private fun stopLiveMode() {
+        liveModeActive = false
+        setLiveAudioCommunicationMode(false)
+        cancelLiveRestart()
+        if (androidRecognitionActive) {
+            androidRecognitionActive = false
+            destroySpeechRecognizer()
+        }
+        setJarvisMode(JarvisOrbView.Mode.IDLE)
+        if (::liveStatus.isInitialized) liveStatus.text = "گفتگوی زنده متوقف شد"
+        if (::homeRoot.isInitialized) setContentView(homeRoot)
     }
 
     private fun cancelLiveRestart() {
@@ -1085,10 +1147,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun scheduleLiveRestart() {
-        if (!liveModeActive || !activityVisible || isFinishing) return
+        if (!liveModeActive || !activityVisible || isFinishing ||
+            (::tts.isInitialized && tts.isSpeaking) || prefs.getBoolean("tts_playback_active", false)) return
         cancelLiveRestart()
         liveRestartRunnable = Runnable {
-            if (liveModeActive && activityVisible && !isFinishing && !androidRecognitionActive && !voiceCaptureActive.get()) {
+            if (liveModeActive && activityVisible && !isFinishing && !androidRecognitionActive && !voiceCaptureActive.get() &&
+                (!::tts.isInitialized || !tts.isSpeaking) && !prefs.getBoolean("tts_playback_active", false)) {
                 beginListening()
             }
         }
@@ -1096,6 +1160,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun beginListening() {
+        // Never feed JARVIS speaker output back into its own recognizer.
+        if ((::tts.isInitialized && tts.isSpeaking) || prefs.getBoolean("tts_playback_active", false)) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), requestMic)
             return
@@ -1104,8 +1170,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "در حال شنیدن یا تبدیل گفتار هستم؛ کمی صبر کن…"
             return
         }
-        // Prefer Android's Persian speech service for a fast response. Whisper remains the offline fallback.
-        if (SpeechRecognizer.isRecognitionAvailable(this)) {
+        // Live mode prefers AudioRecord + platform AEC/NoiseSuppressor through VOICE_COMMUNICATION.
+        // Android SpeechRecognizer is used only when Whisper is not available.
+        if (liveModeActive && whisper.isLoaded()) {
+            startWhisperFallback()
+        } else if (SpeechRecognizer.isRecognitionAvailable(this)) {
             startAndroidSpeechRecognition()
         } else {
             startWhisperFallback()
@@ -1146,7 +1215,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
                 override fun onRmsChanged(rmsdB: Float) {
                     val level = ((rmsdB + 2f) / 14f).coerceIn(0f, 1f)
-                    runOnUiThread { if (androidRecognitionActive && ::orbView.isInitialized) orbView.setAudioLevel(level) }
+                    runOnUiThread { if (androidRecognitionActive && ::orbView.isInitialized) setOrbAudioLevel(level) }
                 }
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
@@ -1176,7 +1245,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         androidRecognitionActive = false
                         destroySpeechRecognizer()
                         if (text.length >= 2) {
-                            if (::orbView.isInitialized) orbView.setAudioLevel(0f)
+                            if (::orbView.isInitialized) setOrbAudioLevel(0f)
                             addLog("شما", text)
                             addConversationMessage("user", text)
                             handleCommand(text)
@@ -1244,10 +1313,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         try { speechRecognizer?.cancel() } catch (_: Exception) {}
         try { speechRecognizer?.destroy() } catch (_: Exception) {}
         speechRecognizer = null
-        if (::orbView.isInitialized) orbView.setAudioLevel(0f)
+        if (::orbView.isInitialized) setOrbAudioLevel(0f)
     }
 
     private fun startWhisperFallback() {
+        if ((::tts.isInitialized && tts.isSpeaking) || prefs.getBoolean("tts_playback_active", false)) return
         if (voiceCaptureActive.get()) return
         if (!WhisperEngine.isAvailable()) {
             reply("سرویس گفتار اندروید در دسترس نیست و موتور آفلاین Whisper هم فعال نیست.")
@@ -1337,7 +1407,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         }
                         elapsedMs += n * 1000 / rate
                         val level = (rms / 5000f).coerceIn(0f, 1f)
-                        runOnUiThread { if (::orbView.isInitialized) orbView.setAudioLevel(level) }
+                        runOnUiThread { if (::orbView.isInitialized) setOrbAudioLevel(level) }
                     }
                     if (!started) throw IllegalStateException("صدای واضحی دریافت نشد؛ نزدیک‌تر و بلندتر صحبت کن.")
                     if (recordingStarted && recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
@@ -1348,7 +1418,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     if (audio.size < rate * 1 / 2) throw IllegalStateException("صدای ضبط‌شده کوتاه بود؛ دوباره بگو.")
                     runOnUiThread {
                         if (::orbView.isInitialized) {
-                            orbView.setAudioLevel(0f)
+                            setOrbAudioLevel(0f)
                             setJarvisMode(JarvisOrbView.Mode.THINKING)
                         }
                         status.text = "در حال تبدیل صدای فارسی به متن…"
@@ -1383,7 +1453,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     voiceCaptureActive.set(false)
                     runOnUiThread {
                         if (::orbView.isInitialized) {
-                            orbView.setAudioLevel(0f)
+                            setOrbAudioLevel(0f)
                             if (!::tts.isInitialized || !tts.isSpeaking) {
                                 setJarvisMode(JarvisOrbView.Mode.IDLE)
                             }
@@ -3042,8 +3112,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .show()
     }
 
-    private fun reply(message: String) { status.text = message; addLog("JARVIS", message); speak(message) }
+    private fun reply(message: String) { status.text = message; if (::liveStatus.isInitialized) liveStatus.text = message; addLog("JARVIS", message); speak(message) }
     private fun speak(message: String) {
+        if (::liveStatus.isInitialized) liveStatus.text = message
         if (!::tts.isInitialized) {
             pendingSpeech = message
             status.text = "پاسخ متنی آماده است؛ موتور صدای فارسی در حال راه‌اندازی است."
@@ -3057,6 +3128,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         lastSpeechText = message.trim()
+        // Lock microphone/wake capture as soon as playback is queued, not only after onStart.
+        prefs.edit().putBoolean("tts_playback_active", true).apply()
         lastTtsEvent = "درخواست پخش ارسال شد"
         lastTtsError = "ندارد"
         lastTtsAudioPeak = 0f
@@ -3072,6 +3145,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }, "jarvis_${System.nanoTime()}")
         } catch (_: Exception) { TextToSpeech.ERROR }
         if (result == TextToSpeech.ERROR) {
+            prefs.edit().putBoolean("tts_playback_active", false).apply()
+            cancelTtsPlaybackWatchdog()
             lastTtsEvent = "ارسال درخواست پخش ناموفق بود"
             lastTtsError = "TextToSpeech.speak returned ERROR"
             if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.IDLE)
@@ -3079,7 +3154,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
         } else {
             scheduleTtsPlaybackWatchdog()
-            if (liveModeActive && activityVisible) scheduleLiveRestart()
+            // Live listening is restarted only from the TTS onDone callback.
         }
     }
 
@@ -3148,6 +3223,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun fallbackToDefaultTts(reason: String) {
+        prefs.edit().putBoolean("tts_playback_active", false).apply()
         cancelTtsPlaybackWatchdog()
         cancelTtsInitTimeout()
         val services = try {
@@ -3204,7 +3280,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار شروع شد"
                     lastTtsStartAt = System.currentTimeMillis()
-                    runOnUiThread { if (::orbView.isInitialized) { setJarvisMode(JarvisOrbView.Mode.SPEAKING); orbView.setAudioLevel(0.15f) } }
+                    runOnUiThread { if (::orbView.isInitialized) { setJarvisMode(JarvisOrbView.Mode.SPEAKING); setOrbAudioLevel(0.15f) } }
                 }
                 override fun onDone(utteranceId: String?) {
                     prefs.edit().putBoolean("tts_playback_active", false).apply()
@@ -3212,13 +3288,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     lastTtsEvent = "پخش گفتار کامل شد"
                     lastTtsDoneAt = System.currentTimeMillis()
                     runOnUiThread {
-                        if (::orbView.isInitialized) { orbView.setAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
+                        if (::orbView.isInitialized) { setOrbAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
                         if (wakePromptPending && activityVisible && !isFinishing) {
                             wakePromptPending = false
                             wakeCommandInProgress = true
                             beginListening()
-                        } else if (liveModeActive && activityVisible && !isFinishing) {
-                            scheduleLiveRestart()
                         } else if (wakeMode && activityVisible && !isFinishing) {
                             wakeCommandInProgress = false
                             startWakeServiceNow()
@@ -3231,7 +3305,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     lastTtsEvent = "خطا هنگام پخش گفتار"
                     lastTtsError = "TTS engine reported playback error"
                     runOnUiThread {
-                        if (::orbView.isInitialized) { orbView.setAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
+                        if (::orbView.isInitialized) { setOrbAudioLevel(0f); setJarvisMode(JarvisOrbView.Mode.IDLE) }
                         pendingSpeech = lastSpeechText
                         fallbackToDefaultTts("موتور گفتار هنگام پخش خطا داد؛ در حال بررسی موتورهای دیگر…")
                         if (wakePromptPending && activityVisible && !isFinishing) {
@@ -3259,7 +3333,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                     val level = if (count == 0) 0f else (kotlin.math.sqrt(sum / count) / 12000.0).toFloat().coerceIn(0f, 1f)
                     lastTtsAudioPeak = maxOf(lastTtsAudioPeak, level)
-                    runOnUiThread { if (::orbView.isInitialized) orbView.setAudioLevel(level) }
+                    runOnUiThread { if (::orbView.isInitialized) setOrbAudioLevel(level) }
                 }
             })
             var result = tts.setLanguage(Locale.forLanguageTag("fa-IR"))
