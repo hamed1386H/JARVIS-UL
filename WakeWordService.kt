@@ -131,6 +131,8 @@ class WakeWordService : Service() {
 
         val engine = WhisperEngine()
         var recorder: AudioRecord? = null
+        var echoCanceler: android.media.audiofx.AcousticEchoCanceler? = null
+        var noiseSuppressor: android.media.audiofx.NoiseSuppressor? = null
         try {
             updateNotification("در حال بارگذاری مدل Whisper آفلاین")
             engine.load(model.absolutePath)
@@ -142,7 +144,7 @@ class WakeWordService : Service() {
             check(min > 0) { "AudioRecord buffer unavailable: $min" }
 
             recorder = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
                 rate,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
@@ -150,6 +152,10 @@ class WakeWordService : Service() {
             )
             check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone recorder initialization failed" }
             activeRecorder = recorder
+            try { if (android.media.audiofx.AcousticEchoCanceler.isAvailable())
+                echoCanceler = android.media.audiofx.AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { }
+            try { if (android.media.audiofx.NoiseSuppressor.isAvailable())
+                noiseSuppressor = android.media.audiofx.NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { }
             recorder.startRecording()
             check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Microphone did not enter recording state" }
 
@@ -159,6 +165,7 @@ class WakeWordService : Service() {
 
             while (running.get() && !Thread.currentThread().isInterrupted) {
                 var offset = 0
+                val chunkStartMs = System.currentTimeMillis()
                 while (offset < chunk.size && running.get() && !Thread.currentThread().isInterrupted) {
                     val count = recorder.read(chunk, offset, chunk.size - offset)
                     if (count > 0) offset += count
@@ -169,14 +176,21 @@ class WakeWordService : Service() {
                 if (offset == 0) continue
 
                 // Prevent JARVIS TTS speaker output from triggering its standby wake-word detector.
-                if (getSharedPreferences("cht_ai", Context.MODE_PRIVATE).getBoolean("tts_playback_active", false)) continue
+                // Drop the chunk if JARVIS spoke at any point while it was recorded, or just before it (echo tail).
+                val sp = getSharedPreferences("cht_ai", Context.MODE_PRIVATE)
+                if (sp.getBoolean("tts_playback_active", false) ||
+                    sp.getLong("tts_last_end_ms", 0L) > chunkStartMs - 900L ||
+                    sp.getLong("tts_last_start_ms", 0L) > chunkStartMs - 100L && sp.getLong("tts_last_start_ms", 0L) >= sp.getLong("tts_last_end_ms", 0L)) continue
 
                 val samples = FloatArray(offset) { chunk[it].toFloat() / 32768f }
                 val heard = engine.transcribe(samples).lowercase()
                     .replace("ي", "ی")
                     .replace("ك", "ک")
                     .replace(" ", "")
-                val wakePhrases = listOf("جارویس", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن", "بیدارشو", "بیدار")
+                val custom = sp.getString("wake_phrase", "").orEmpty().lowercase()
+                    .replace("ي", "ی").replace("ك", "ک").replace(" ", "")
+                val wakePhrases = listOf("جارویس", "جاروس", "جارویز", "هیجارویس", "جارویسبیدارشو", "جارویسگوشکن", "بیدارشو", "بیدار", "jarvis") +
+                    (if (custom.length >= 3) listOf(custom) else emptyList())
                 if (wakePhrases.any { heard.contains(it) }) {
                     running.set(false)
                     updateNotification("جارویس بیدار شد؛ اگر برنامه باز است فرمان را بگو، در غیر این صورت اعلان را لمس کن", wakeDetected = true)
@@ -201,6 +215,8 @@ class WakeWordService : Service() {
         } finally {
             activeRecorder = null
             try { recorder?.stop() } catch (_: Exception) { }
+            try { echoCanceler?.release() } catch (_: Exception) { }
+            try { noiseSuppressor?.release() } catch (_: Exception) { }
             try { recorder?.release() } catch (_: Exception) { }
             try { engine.unload() } catch (_: Exception) { }
             if (worker === Thread.currentThread()) worker = null
