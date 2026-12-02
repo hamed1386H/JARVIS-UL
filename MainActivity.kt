@@ -3034,7 +3034,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 while (conversation.length() > 0) conversation.remove(0)
                 prefs.edit().remove("conversation").apply()
                 if (::homeChatList.isInitialized) { homeChatList.removeAllViews(); homeChatList.addView(log) }
-                if (::fullChatList.isInitialized) { fullChatList.removeAllViews(); fullChatList.addView(fullChatLog) }
+                if (::fullChatLog.isInitialized) { fullChatList.removeAllViews(); fullChatList.addView(fullChatLog) }
                 log.text = "گفتگو پاک شد. من JARVIS هستم؛ چه کمکی از من برمی‌آید؟"
                 fullChatLog.text = log.text
                 reply("تاریخچه گفتگو پاک شد")
