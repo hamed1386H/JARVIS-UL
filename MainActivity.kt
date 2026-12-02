@@ -60,6 +60,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var homeRoot: View
     private lateinit var fullChatRoot: LinearLayout
     private lateinit var fullChatLog: TextView
+    private lateinit var homeChatList: LinearLayout
+    private val fullChatList by lazy { LinearLayout(this).apply { orientation = LinearLayout.VERTICAL } }
     private lateinit var fullChatScroll: ScrollView
     private lateinit var fullChatInput: EditText
     private lateinit var input: EditText
@@ -174,7 +176,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         super.onCreate(savedInstanceState)
         wakeMode = prefs.getBoolean("wake_mode_enabled", false)
         // Clear a stale playback lock left by a process death or interrupted TTS engine.
-        prefs.edit().putBoolean("tts_playback_active", false).apply()
+        setTtsPlaybackActive(false)
         // Honor the saved engine, and discover AvaCore using both its package ID and service label.
         val ttsServices = try {
             packageManager.queryIntentServices(Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE), PackageManager.MATCH_ALL)
@@ -288,9 +290,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(3), dp(4), dp(3), dp(6)); gravity = Gravity.TOP or Gravity.START
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
+        homeChatList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(log) }
         chatScroll = ScrollView(this).apply {
             isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = true
-            addView(log); setBackgroundColor(Color.TRANSPARENT)
+            addView(homeChatList); setBackgroundColor(Color.TRANSPARENT)
         }
         chatShell.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(chatShell, LinearLayout.LayoutParams(-1, 0, 1f).apply { bottomMargin = dp(7) })
@@ -305,6 +308,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setBackgroundColor(Color.TRANSPARENT); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
+        configureChatInput(input)
         composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         input.setOnFocusChangeListener { _, hasFocus ->
             if (hasFocus) {
@@ -375,7 +379,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         fullChatScroll = ScrollView(this).apply {
             isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER; isVerticalScrollBarEnabled = true
-            addView(fullChatLog); background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 20)
+            addView(fullChatList.also { it.addView(fullChatLog) }); background = glass(Color.argb(225, 10, 8, 25), Color.rgb(90, 56, 160), 20)
             setPadding(dp(10), dp(12), dp(10), dp(12))
         }
         fullChatRoot.addView(fullChatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(10); bottomMargin = dp(10) })
@@ -389,6 +393,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setBackgroundColor(Color.TRANSPARENT); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
         }
+        configureChatInput(fullChatInput)
         composer.addView(fullChatInput, LinearLayout.LayoutParams(0, -2, 1f))
         composer.addView(actionButton("➤", "ارسال پیام") { sendFullChatMessage() }, LinearLayout.LayoutParams(dp(50), dp(48)))
         fullChatRoot.addView(composer, LinearLayout.LayoutParams(-1, -2))
@@ -615,9 +620,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val requestedText = lastSpeechText
         ttsPlaybackWatchdogRunnable = Runnable {
             if (lastSpeechText == requestedText && lastTtsEvent == "درخواست پخش ارسال شد") {
-                prefs.edit().putBoolean("tts_playback_active", false).apply()
+                setTtsPlaybackActive(false)
                 // A failed TTS start must not leave the standby detector muted forever.
-                prefs.edit().putBoolean("tts_playback_active", false).apply()
+                setTtsPlaybackActive(false)
                 lastTtsError = "موتور گفتار تا ۸ ثانیه شروع پخش را گزارش نکرد."
                 pendingSpeech = requestedText
                 fallbackToDefaultTts("موتور انتخاب‌شده صدا را شروع نکرد؛ در حال بررسی موتورهای گفتار نصب‌شده…")
@@ -651,7 +656,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showJarvisSettings() {
         val groups = arrayOf(
             "هوش مصنوعی و مدل‌ها" to arrayOf("دانلود / فعال‌سازی مدل محلی Qwen", "انتخاب فایل مدل GGUF", "تخلیه مدل از حافظه", "تنظیم موتور هوش آنلاین", "اتصال GitHub"),
-            "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی"),
+            "صدا و گفتار" to arrayOf("مدیریت چندموتوره و انتخاب موتور اصلی", "انتخاب صدای خروجی JARVIS", "دانلود / فعال‌سازی تشخیص گفتار Whisper", "راهنمای نصب صدای فارسی گوشی", "عبارت بیدارباش"),
             "گوشی و دسترسی‌ها" to arrayOf("مدیریت مجوزهای گوشی", "دسترسی به آهنگ‌های گوشی", "برنامه‌های نصب‌شده", "تنظیمات وای‌فای", "تنظیمات بلوتوث", "صدا و روشنایی", "تنظیمات باتری"),
             "پشتیبان‌گیری و اطلاعات" to arrayOf("ساخت فایل پشتیبان JARVIS", "بازیابی فایل پشتیبان", "پاک‌کردن تاریخچه گفتگو", "درباره JARVIS"),
             "سلامت و گزارش اشکال" to arrayOf("گزارش کامل وضعیت JARVIS", "ارسال گزارش اشکال", "آزمون صدای فارسی"),
@@ -660,7 +665,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         )
         val actions = arrayOf(
             arrayOf<() -> Unit>({ promptRecommendedModelDownload() }, { selectLocalModel() }, { unloadLocalModel() }, { showOnlineAiSettings() }, { if (prefs.getBoolean("github_integration_enabled", true)) JarvisGitHubSettings(this).show() else reply("اتصال GitHub خاموش است؛ آن را از کلیدهای تنظیمات روشن کن.") }),
-            arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }),
+            arrayOf<() -> Unit>({ showTtsEnginePicker() }, { showVoicePicker() }, { promptWhisperModelDownload() }, { showTtsHelp() }, { showWakePhraseDialog() }),
             arrayOf<() -> Unit>({ showPermissionCenter() }, { requestMusicLibraryPermission() }, { showApps() }, { openWifi() }, { openSettings(Settings.ACTION_BLUETOOTH_SETTINGS) }, { volumeDialog() }, { openSettings(Settings.ACTION_BATTERY_SAVER_SETTINGS) }),
             arrayOf<() -> Unit>({ createJarvisBackup() }, { restoreJarvisBackup() }, { clearConversation() }, { showAboutJarvis() }),
             arrayOf<() -> Unit>({ showJarvisDiagnostics(false) }, { showJarvisDiagnostics(true) }, { testPersianSpeech() }),
@@ -739,6 +744,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         addFeatureToggle("پخش و کنترل موسیقی", { prefs.getBoolean("music_playback_enabled", true) }, { toggleMusicPlayback() })
         addFeatureToggle("Dynamic Island شناور", { prefs.getBoolean("dynamic_island_enabled", false) }, { toggleDynamicIsland() })
         addFeatureToggle("اتصال GitHub", { prefs.getBoolean("github_integration_enabled", true) }, { toggleGitHubIntegration() })
+        addFeatureToggle("جلوگیری از شنیدن صدای خود JARVIS", { prefs.getBoolean("echo_guard_enabled", true) }, { flipPref("echo_guard_enabled", true) })
+        addFeatureToggle("اصلاح خودکار گفتار و املا", { prefs.getBoolean("speech_correction_enabled", true) }, { flipPref("speech_correction_enabled", true) })
+        addFeatureToggle("فرمان‌های چندمرحله‌ای", { prefs.getBoolean("multi_step_enabled", true) }, { flipPref("multi_step_enabled", true) })
+        addFeatureToggle("حافظه و یادگیری ترجیحات", { prefs.getBoolean("memory_enabled", true) }, { flipPref("memory_enabled", true) })
+        addFeatureToggle("پخش خودکار پاسخ‌ها با صدا", { prefs.getBoolean("auto_speak_enabled", true) }, { flipPref("auto_speak_enabled", true) })
         panel.addView(toggleCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         lateinit var dialog: AlertDialog
         for (g in groups.indices) {
@@ -796,6 +806,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         dialog.show()
     }
 
+    @Suppress("DEPRECATION")
+    private fun isServiceRunning(cls: Class<*>): Boolean = try {
+        (getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
+            .getRunningServices(Int.MAX_VALUE).any { it.service.className == cls.name }
+    } catch (_: Exception) { false }
+
     private fun showJarvisDiagnostics(share: Boolean) {
         val mic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val audioPermission = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
@@ -804,7 +820,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val localState = if (localAi.isLoaded()) "فعال و بارگذاری‌شده" else if (localModelFile.isFile) "فایل موجود، بارگذاری نشده" else "مدل دانلود نشده"
         val ttsState = if (!::tts.isInitialized) "ساخت‌نشده" else if (ttsReady) "آماده" else "آماده نیست"
         val wake = if (prefs.getBoolean("wake_mode_enabled", false)) "فعال (سرویس نیازمند بررسی)" else "خاموش"
-        val report = "گزارش سلامت JARVIS 1.7.7\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+        val report = "گزارش سلامت JARVIS 1.8.6\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
             "\nاندروید: " + android.os.Build.VERSION.RELEASE + " / API " + android.os.Build.VERSION.SDK_INT +
             "\nمیکروفون: " + (if (mic) "مجوز داده شده" else "مجوز داده نشده") +
             "\nدسترسی موسیقی: " + (if (music) "موجود" else "موجود نیست") +
@@ -816,7 +832,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "\nآخرین خطای موتور صدا: " + lastTtsError +
             "\nنمونه صوتی تولیدشده توسط موتور: " + (if (lastTtsAudioPeak > 0.01f) "بله" else "ثبت نشده") +
             "\nآخرین شروع پخش: " + (if (lastTtsStartAt > 0L) java.text.DateFormat.getTimeInstance().format(java.util.Date(lastTtsStartAt)) else "ثبت نشده") +
-            "\nآخرین پایان پخش: " + (if (lastTtsDoneAt > 0L) java.text.DateFormat.getTimeInstance().format(java.util.Date(lastTtsDoneAt)) else "ثبت نشده")
+            "\nآخرین پایان پخش: " + (if (lastTtsDoneAt > 0L) java.text.DateFormat.getTimeInstance().format(java.util.Date(lastTtsDoneAt)) else "ثبت نشده") +
+            "\nسرویس گوش‌به‌زنگ (وضعیت واقعی): " + (if (isServiceRunning(WakeWordService::class.java)) "در حال اجرا" else "اجرا نمی‌شود") +
+            "\nعبارت بیدارباش: جارویس / بیدار شو" + prefs.getString("wake_phrase", "").orEmpty().let { if (it.isBlank()) "" else " / $it" } +
+            "\nجلوگیری از شنیدن صدای خود: " + (if (prefs.getBoolean("echo_guard_enabled", true)) "روشن" else "خاموش") +
+            "\nاصلاح خودکار گفتار: " + (if (prefs.getBoolean("speech_correction_enabled", true)) "روشن" else "خاموش") +
+            "\nفرمان چندمرحله‌ای: " + (if (prefs.getBoolean("multi_step_enabled", true)) "روشن" else "خاموش") + " | صف: " + stepQueue.size + " مرحله باقی‌مانده" +
+            "\nاعلان‌ها: " + (if (android.os.Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) "مجاز" else "غیرمجاز") +
+            "\nمخاطبین: " + (if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) "مجاز" else "غیرمجاز") +
+            "\nتماس: " + (if (ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) "مجاز" else "غیرمجاز") +
+            "\nپیامک: " + (if (ContextCompat.checkSelfPermission(this, Manifest.permission.SEND_SMS) == PackageManager.PERMISSION_GRANTED) "مجاز" else "غیرمجاز") +
+            "\nنمایش روی برنامه‌های دیگر (Dynamic Island): " + (if (Settings.canDrawOverlays(this)) "مجاز" else "غیرمجاز") +
+            "\nبهینه‌سازی باتری: " + ((getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager)?.isIgnoringBatteryOptimizations(packageName)?.let { if (it) "معاف‌شده (مناسب پس‌زمینه)" else "فعال؛ ممکن است شنود پس‌زمینه متوقف شود" } ?: "نامشخص") +
+            "\nاتصال GitHub: " + (if (prefs.getBoolean("github_integration_enabled", true)) "فعال (مخزن hamed1386H/JARVIS-UL، شاخه main)" else "خاموش")
         if (share) {
             val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "گزارش اشکال JARVIS").putExtra(Intent.EXTRA_TEXT, report)
             startActivity(Intent.createChooser(intent, "ارسال گزارش اشکال"))
@@ -878,19 +906,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         setOnClickListener { action() }
     }
 
+    private fun makeBubble(who: String, message: String): LinearLayout {
+        val isJarvis = who == "JARVIS"
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(6))
+            background = glass(if (isJarvis) Color.rgb(20, 16, 46) else Color.rgb(30, 22, 64),
+                if (isJarvis) Color.rgb(77, 65, 139) else Color.rgb(120, 84, 210), 16)
+            addView(TextView(this@MainActivity).apply {
+                text = "$who: $message"; textSize = 14.5f; setLineSpacing(dp(3).toFloat(), 1.02f)
+                setTextColor(Color.rgb(239, 237, 250)); setTextIsSelectable(true)
+                textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+            })
+            if (isJarvis) addView(TextView(this@MainActivity).apply {
+                text = "🔊"; textSize = 17f; gravity = Gravity.CENTER
+                contentDescription = "پخش صوتی این پیام"
+                setPadding(dp(12), dp(4), dp(12), dp(2))
+                setOnClickListener { speakOnDemand(message) }
+            }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.START })
+        }
+    }
+
+    // Plays one chat message on demand (speaker button); stops any current speech first.
+    private fun speakOnDemand(message: String) {
+        if (!::tts.isInitialized || !ttsReady) { retryTtsInitialization(); return }
+        try { tts.stop() } catch (_: Exception) {}
+        speak(message)
+    }
+
     private fun addLog(who: String, message: String) {
         val wasNearBottom = if (::chatScroll.isInitialized) {
             val child = chatScroll.getChildAt(0)
             child == null || child.height - (chatScroll.scrollY + chatScroll.height) <= dp(48)
         } else true
-        log.append("\n\n$who: $message")
-        if (log.length() > 24000) log.text = log.text.toString().takeLast(16000)
+        if (::homeChatList.isInitialized) {
+            homeChatList.addView(makeBubble(who, message), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+            while (homeChatList.childCount > 120) homeChatList.removeViewAt(1)
+        } else log.append("\n\n$who: $message")
         if (::fullChatLog.isInitialized) {
             val fullChild = if (::fullChatScroll.isInitialized) fullChatScroll.getChildAt(0) else null
             val fullWasNearBottom = fullChild == null ||
                 fullChild.height - (fullChatScroll.scrollY + fullChatScroll.height) <= dp(48)
-            fullChatLog.append("\n\n$who: $message")
-            if (fullChatLog.length() > 24000) fullChatLog.text = fullChatLog.text.toString().takeLast(16000)
+            fullChatList.addView(makeBubble(who, message), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+            while (fullChatList.childCount > 120) fullChatList.removeViewAt(1)
             // Keep the user's reading position when they are reviewing older messages.
             if (::fullChatScroll.isInitialized && fullWasNearBottom) {
                 fullChatScroll.post { fullChatScroll.fullScroll(View.FOCUS_DOWN) }
@@ -898,6 +956,45 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         // Keep the newest message in view unless the user is deliberately reading older messages.
         if (::chatScroll.isInitialized && wasNearBottom) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun showWakePhraseDialog() {
+        val field = EditText(this).apply {
+            setText(prefs.getString("wake_phrase", "").orEmpty()); hint = "مثلاً: جارویس یا بیدار شو"
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+        }
+        AlertDialog.Builder(this).setTitle("عبارت بیدارباش")
+            .setMessage("عبارت‌های پیش‌فرض «جارویس» و «بیدار شو» همیشه فعال می‌مانند. یک عبارت دلخواه هم می‌توانی اضافه کنی (خالی = فقط پیش‌فرض).")
+            .setView(field)
+            .setPositiveButton("ذخیره") { _, _ ->
+                prefs.edit().putString("wake_phrase", field.text.toString().trim()).apply()
+                addLog("JARVIS", "عبارت بیدارباش ذخیره شد؛ برای اعمال، گوش‌به‌زنگ را یک‌بار خاموش و روشن کن.")
+            }.setNegativeButton("لغو", null).show()
+    }
+
+    private fun flipPref(key: String, default: Boolean) {
+        val now = !prefs.getBoolean(key, default)
+        prefs.edit().putBoolean(key, now).apply()
+        addLog("JARVIS", "تنظیم تغییر کرد و ذخیره شد: " + if (now) "روشن" else "خاموش")
+    }
+
+    private fun configureChatInput(et: EditText) {
+        et.apply {
+            isEnabled = true; isFocusable = true; isFocusableInTouchMode = true
+            isClickable = true; isLongClickable = true; isCursorVisible = true
+            setSingleLine(false); maxLines = 4; minLines = 1
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
+            setRawInputType(inputType)
+            setTextIsSelectable(false)
+            textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+            // Always bring the keyboard up on tap, even if focus was lost to the orb/overlay.
+            setOnClickListener { requestFocus(); (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) }
+        }
     }
 
     private fun sendTextMessage() {
@@ -1163,6 +1260,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         liveRestartRunnable = null
     }
 
+    // Echo guard: the flag AND the end-timestamp are shared with WakeWordService so audio recorded
+    // during (or just after) JARVIS speech is never treated as a user command.
+    private fun setTtsPlaybackActive(active: Boolean) {
+        val e = prefs.edit().putBoolean("tts_playback_active", active)
+        if (!active) e.putLong("tts_last_end_ms", System.currentTimeMillis())
+        else e.putLong("tts_last_start_ms", System.currentTimeMillis())
+        e.apply()
+    }
+    private fun isWithinTtsEchoTail(): Boolean =
+        prefs.getBoolean("echo_guard_enabled", true) && System.currentTimeMillis() - prefs.getLong("tts_last_end_ms", 0L) < 900L
+
+    private fun looksLikeOwnSpeech(heard: String): Boolean {
+        fun norm(t: String) = t.lowercase().replace("ي","ی").replace("ك","ک")
+            .filter { it.isLetterOrDigit() }
+        if (!prefs.getBoolean("echo_guard_enabled", true)) return false
+        val a = norm(heard); val b = norm(lastSpeechText)
+        if (a.length < 6 || b.length < 6) return false
+        return b.contains(a) || a.contains(b) ||
+            (a.length >= 10 && a.windowed(8, 4).count { b.contains(it) } * 2 >= a.windowed(8, 4).size)
+    }
+
     private fun scheduleLiveRestart() {
         if (!liveModeActive || !activityVisible || isFinishing ||
             (::tts.isInitialized && tts.isSpeaking) || prefs.getBoolean("tts_playback_active", false)) return
@@ -1173,12 +1291,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 beginListening()
             }
         }
-        liveRestartHandler.postDelayed(liveRestartRunnable!!, 450L)
+        liveRestartHandler.postDelayed(liveRestartRunnable!!, 900L)
     }
 
     private fun beginListening() {
         // Never feed JARVIS speaker output back into its own recognizer.
         if ((::tts.isInitialized && tts.isSpeaking) || prefs.getBoolean("tts_playback_active", false)) return
+        if (isWithinTtsEchoTail()) { liveRestartHandler.postDelayed({ if (!isFinishing) beginListening() }, 400L); return }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), requestMic)
             return
@@ -1260,6 +1379,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             startWhisperFallback()
                             return@runOnUiThread
                         }
+                        if (text.length >= 2 && looksLikeOwnSpeech(text) &&
+                            System.currentTimeMillis() - prefs.getLong("tts_last_end_ms", 0L) < 6000L) {
+                            // Recognizer picked up JARVIS's own voice: discard and keep listening.
+                            status.text = "صدای خود JARVIS نادیده گرفته شد."
+                            if (liveModeActive) scheduleLiveRestart()
+                            return@runOnUiThread
+                        }
                         if (text.length >= 2) {
                             if (::orbView.isInitialized) setOrbAudioLevel(0f)
                             addLog("شما", text)
@@ -1283,7 +1409,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         }
                     }
                     if (liveModeActive && ::tts.isInitialized && tts.isSpeaking && !interruptionCommandHandled &&
-                        isLikelyUserInterruption(partial)) {
+                        isLikelyUserInterruption(partial) && !looksLikeOwnSpeech(partial)) {
                         interruptionCommandHandled = true
                         runOnUiThread {
                             if (!liveModeActive || isFinishing) return@runOnUiThread
@@ -2013,6 +2139,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
         .replace(Regex("[،؛؟.!؟,:;]+"), " ")
         .replace(Regex("[\\t\\r\\n ]+"), " ").trim()
+        .let { fixCommonSpeechErrors(it) }
+
+    // Common speech-to-text / typing mistakes in Persian commands, mapped to canonical forms.
+    private fun fixCommonSpeechErrors(t: String): String {
+        if (!prefs.getBoolean("speech_correction_enabled", true)) return t
+        var x = " $t "
+        val map = listOf(
+            Regex("\\s(جارو[سز]|چارویس|جارویز|جاریز|جاروی[سش]|ژارویس|جارویش|جارویسس|جارویس)\\s") to " جارویس ",
+            Regex("\\sجی ?پی ?تی\\s") to " چت جی پی تی ",
+            Regex("\\s(وای ?فای|وایفای|وای فی|وایفی|wi ?fi)\\s") to " وای فای ",
+            Regex("\\s(بلو ?تو[ثسز]|بلوتوس|بلو توس|bluetooth)\\s") to " بلوتوث ",
+            Regex("\\s(تلگرم|تلگراام|تلگرام)\\s") to " تلگرام ",
+            Regex("\\s(واتس ?اپ|واتس ?آپ|واتساپ|whatsapp)\\s") to " واتساپ ",
+            Regex("\\s(اینستا ?گرام|اینستا|instagram)\\s") to " اینستاگرام ",
+            Regex("\\s(کروم|chrome|کرم)\\s") to " کروم ",
+            Regex("\\s(زنگ ?بزن|تماس ?بگیر|شماره ?بگیر|تلفن ?بزن|تلفن ?کن)\\s") to " زنگ بزن ",
+            Regex("\\s(باز ?کن|بازکن|اجرا ?کن|باز بکن|باز کنید)\\s") to " باز کن ",
+            Regex("\\s(خاموش ?کن|خاموش بکن|قطع ?کن)\\s(?=وای|بلو|چراغ|فلش)") to " خاموش کن ",
+            Regex("\\s(روشن ?کن|روشن بکن)\\s") to " روشن کن ",
+            Regex("\\s(اس ?ام ?اس|اس ام اس|اسمس|sms|پیامک)\\s") to " پیامک ",
+            Regex("\\s(هوا ?شناسی|وضع هوا|آب ?و ?هوا|اب و هوا)\\s") to " هوا ",
+            Regex("\\s(سپس|بعدش|بعد ?از ?(اون|آن|ان)|بعد ?ش|و بعدش|آنگاه|انگاه|بعد اون)\\s") to " بعد ",
+            Regex("\\s(خیلی|لطفا|لطفاً|ممنون|خواهشا|خواهشاً|یه ?لحظه)\\s") to " ",
+            Regex("\\s(می ?خوام|میخوام|می ?خواهم|میخواهم|بتونی|می ?تونی|میتونی) ") to " ",
+        )
+        for ((re, rep) in map) x = re.replace(x, rep)
+        return x.replace(Regex("\\s+"), " ").trim()
+    }
 
     // Ignore partial transcripts that are merely JARVIS echo; accept natural user interruptions.
     private fun isLikelyUserInterruption(raw: String): Boolean {
@@ -2089,6 +2243,83 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             q.contains("ادامه") || q.contains("مکث") || q.contains("pause") || q.contains("next"))
     }
 
+    // ---------- Multi-step command queue (no artificial step limit) ----------
+    private val stepQueue = java.util.ArrayDeque<String>()
+    private var stepTotal = 0
+    private var stepDone = 0
+    @Volatile private var stepQueueRunning = false
+    @Volatile private var stepQueuePaused = false
+    private var stepDispatching = false
+    private val stepHandler = Handler(Looper.getMainLooper())
+    private val stepConnectors = Regex("\\s*(?:،|,|؛|;)?\\s*(?:و\\s+)?(?:بعد(?:ش)?|سپس|آنگاه|بعد از آن|بعد از اون|و بعد|پس از آن|پس از اون)\\s+")
+
+    private fun splitIntoSteps(raw: String): List<String> {
+        val text = raw.trim()
+        // Never split inside a message body: everything after "بنویس/متن" belongs to the SMS text.
+        val protectFrom = listOf("بنویس", "متن پیام", "با متن").map { text.indexOf(it) }.filter { it >= 0 }.minOrNull() ?: text.length
+        val head = text.substring(0, protectFrom)
+        val tail = text.substring(protectFrom)
+        val parts = stepConnectors.split(normalizeKeepCase(head)).map { it.trim() }.filter { it.length >= 2 }.toMutableList()
+        if (parts.isEmpty()) return listOf(text)
+        parts[parts.lastIndex] = (parts.last() + " " + tail).trim()
+        return parts
+    }
+    private fun normalizeKeepCase(t: String) = t.replace("ي", "ی").replace("ك", "ک")
+
+    private fun tryStartStepQueue(raw: String): Boolean {
+        if (stepDispatching || !prefs.getBoolean("multi_step_enabled", true)) return false
+        val q = normalize(raw)
+        when {
+            q.contains("توقف مراحل") || q.contains("لغو مراحل") || q.contains("لغو صف") || q == "بی خیال" -> {
+                stepQueue.clear(); stepQueueRunning = false; stepQueuePaused = false
+                stepHandler.removeCallbacksAndMessages(null)
+                reply("اجرای مراحل متوقف و صف پاک شد."); return true
+            }
+            q.contains("مکث مراحل") || q.contains("مکث صف") -> { stepQueuePaused = true; reply("اجرای مراحل مکث شد؛ برای ادامه بگو ادامه مراحل."); return true }
+            q.contains("ادامه مراحل") || q.contains("ادامه صف") -> {
+                stepQueuePaused = false
+                if (stepQueue.isNotEmpty() && !stepQueueRunning) { stepQueueRunning = true; runNextStep() }
+                else reply("مرحله‌ای برای ادامه وجود ندارد.")
+                return true
+            }
+        }
+        val steps = splitIntoSteps(raw)
+        if (steps.size < 2) return false
+        if (stepQueueRunning) { steps.forEach { stepQueue.add(it) }; stepTotal += steps.size
+            addLog("JARVIS", "${steps.size} مرحله به صف اضافه شد."); return true }
+        stepQueue.clear(); steps.forEach { stepQueue.add(it) }
+        stepTotal = steps.size; stepDone = 0; stepQueueRunning = true; stepQueuePaused = false
+        addLog("JARVIS", "فرمان به ${steps.size} مرحله تقسیم شد:\n" + steps.mapIndexed { i, st -> "${i + 1}. $st" }.joinToString("\n"))
+        runNextStep()
+        return true
+    }
+
+    private fun isAssistantBusy(): Boolean =
+        (::tts.isInitialized && tts.isSpeaking) || prefs.getBoolean("tts_playback_active", false) ||
+        androidRecognitionActive || voiceCaptureActive.get()
+
+    private fun runNextStep(waitedMs: Long = 0L) {
+        if (!stepQueueRunning) return
+        if (stepQueuePaused) { stepHandler.postDelayed({ runNextStep(0L) }, 700L); return }
+        if (isAssistantBusy() && waitedMs < 15000L) { stepHandler.postDelayed({ runNextStep(waitedMs + 400L) }, 400L); return }
+        val step = stepQueue.pollFirst()
+        if (step == null) {
+            stepQueueRunning = false
+            addLog("JARVIS", "همه ${stepTotal} مرحله اجرا شد.")
+            return
+        }
+        stepDone++
+        addLog("JARVIS", "مرحله $stepDone از $stepTotal: $step")
+        try {
+            stepDispatching = true
+            handleCommand(step)
+        } catch (e: Exception) {
+            addLog("JARVIS", "مرحله $stepDone با خطا روبه‌رو شد (${e.message ?: "نامشخص"}) و به مرحله بعد می‌روم.")
+        } finally { stepDispatching = false }
+        // Give the step time to start (dialogs/intents/TTS), then continue with the next one.
+        stepHandler.postDelayed({ runNextStep(0L) }, 1800L)
+    }
+
     private fun handleCommand(raw: String) {
         val q = normalize(raw).trim()
         if (q.matches(Regex("^(سلام( خوبی| چطوری| حالت چطوره)?|خوبی|چطوری|صبح بخیر|عصر بخیر|شب بخیر|درود)$"))) {
@@ -2109,6 +2340,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // Evaluate compound weather-to-SMS commands before the generic weather handler,
         // otherwise the weather lookup consumes the request and the SMS action never runs.
         if (handleConditionalWeatherSms(raw)) return
+        if (tryStartStepQueue(raw)) return
         if (handleDirectWeatherQuery(raw)) return
         if (handleBackgroundWebSearch(raw)) return
         val callRequest = parseCallRequest(raw)
@@ -2789,6 +3021,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun addConversationMessage(role: String, content: String) {
+        if (!prefs.getBoolean("memory_enabled", true)) return
         conversation.put(JSONObject().put("role", role).put("content", content))
         while (conversation.length() > maxHistoryMessages) conversation.remove(0)
         saveConversation()
@@ -2800,7 +3033,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setPositiveButton("پاک کن") { _, _ ->
                 while (conversation.length() > 0) conversation.remove(0)
                 prefs.edit().remove("conversation").apply()
+                if (::homeChatList.isInitialized) { homeChatList.removeAllViews(); homeChatList.addView(log) }
+                if (::fullChatList.isInitialized) { fullChatList.removeAllViews(); fullChatList.addView(fullChatLog) }
                 log.text = "گفتگو پاک شد. من JARVIS هستم؛ چه کمکی از من برمی‌آید؟"
+                fullChatLog.text = log.text
                 reply("تاریخچه گفتگو پاک شد")
             }.setNegativeButton("لغو", null).show()
     }
@@ -3186,7 +3422,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .show()
     }
 
-    private fun reply(message: String) { status.text = message; if (::liveStatus.isInitialized) liveStatus.text = message; addLog("JARVIS", message); speak(message) }
+    private fun reply(message: String) { status.text = message; if (::liveStatus.isInitialized) liveStatus.text = message; addLog("JARVIS", message); if (prefs.getBoolean("auto_speak_enabled", true)) speak(message) }
     private fun speak(message: String) {
         if (::liveStatus.isInitialized) liveStatus.text = message
         if (!::tts.isInitialized) {
@@ -3203,7 +3439,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         lastSpeechText = message.trim()
         // Lock microphone/wake capture as soon as playback is queued, not only after onStart.
-        prefs.edit().putBoolean("tts_playback_active", true).apply()
+        setTtsPlaybackActive(true)
         lastTtsEvent = "درخواست پخش ارسال شد"
         lastTtsError = "ندارد"
         lastTtsAudioPeak = 0f
@@ -3219,7 +3455,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }, "jarvis_${System.nanoTime()}")
         } catch (_: Exception) { TextToSpeech.ERROR }
         if (result == TextToSpeech.ERROR) {
-            prefs.edit().putBoolean("tts_playback_active", false).apply()
+            setTtsPlaybackActive(false)
             cancelTtsPlaybackWatchdog()
             lastTtsEvent = "ارسال درخواست پخش ناموفق بود"
             lastTtsError = "TextToSpeech.speak returned ERROR"
@@ -3297,7 +3533,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun fallbackToDefaultTts(reason: String) {
-        prefs.edit().putBoolean("tts_playback_active", false).apply()
+        setTtsPlaybackActive(false)
         cancelTtsPlaybackWatchdog()
         cancelTtsInitTimeout()
         val services = try {
@@ -3350,14 +3586,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } catch (_: Exception) { }
             tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
-                    prefs.edit().putBoolean("tts_playback_active", true).apply()
+                    setTtsPlaybackActive(true)
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار شروع شد"
                     lastTtsStartAt = System.currentTimeMillis()
                     runOnUiThread { if (::orbView.isInitialized) { setJarvisMode(JarvisOrbView.Mode.SPEAKING); setOrbAudioLevel(0.15f) } }
                 }
                 override fun onDone(utteranceId: String?) {
-                    prefs.edit().putBoolean("tts_playback_active", false).apply()
+                    setTtsPlaybackActive(false)
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار کامل شد"
                     lastTtsDoneAt = System.currentTimeMillis()
@@ -3376,7 +3612,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
                 override fun onError(utteranceId: String?) {
-                    prefs.edit().putBoolean("tts_playback_active", false).apply()
+                    setTtsPlaybackActive(false)
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "خطا هنگام پخش گفتار"
                     lastTtsError = "TTS engine reported playback error"
