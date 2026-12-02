@@ -137,7 +137,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val wakeDetectedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == WakeWordService.ACTION_WAKE_DETECTED && activityVisible) {
-                handleWakeDetected()
+                val cmd = intent.getStringExtra(WakeWordService.EXTRA_WAKE_COMMAND).orEmpty()
+                if (cmd.isNotBlank()) handleWakeCommand(cmd) else handleWakeDetected()
             }
         }
     }
@@ -149,10 +150,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         reply("در خدمتم، بگو چه کاری انجام بدهم")
     }
 
+    // The service already recognised the spoken command offline: run it directly (no second wake prompt).
+    private fun handleWakeCommand(command: String) {
+        val cmd = command.trim()
+        if (cmd.isBlank() || isFinishing) return
+        wakePromptPending = false
+        wakeCommandInProgress = true
+        addLog("شما", cmd)
+        addConversationMessage("user", cmd)
+        handleCommand(cmd)
+    }
+
     private fun consumeWakeIntent(intent: Intent?) {
         if (intent?.getBooleanExtra(WakeWordService.EXTRA_WAKE_DETECTED, false) == true) {
+            val cmd = intent.getStringExtra(WakeWordService.EXTRA_WAKE_COMMAND).orEmpty()
             intent.removeExtra(WakeWordService.EXTRA_WAKE_DETECTED)
-            handleWakeDetected()
+            intent.removeExtra(WakeWordService.EXTRA_WAKE_COMMAND)
+            if (cmd.isNotBlank()) { wakeMode = prefs.getBoolean("wake_mode_enabled", wakeMode); handleWakeCommand(cmd) }
+            else handleWakeDetected()
         }
     }
 
@@ -175,6 +190,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         wakeMode = prefs.getBoolean("wake_mode_enabled", false)
+        if (android.os.Build.VERSION.SDK_INT >= 27 && intent?.hasExtra(WakeWordService.EXTRA_WAKE_COMMAND) == true) {
+            setShowWhenLocked(true); setTurnScreenOn(true)
+        }
         // Clear a stale playback lock left by a process death or interrupted TTS engine.
         setTtsPlaybackActive(false)
         // Honor the saved engine, and discover AvaCore using both its package ID and service label.
@@ -820,7 +838,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val localState = if (localAi.isLoaded()) "فعال و بارگذاری‌شده" else if (localModelFile.isFile) "فایل موجود، بارگذاری نشده" else "مدل دانلود نشده"
         val ttsState = if (!::tts.isInitialized) "ساخت‌نشده" else if (ttsReady) "آماده" else "آماده نیست"
         val wake = if (prefs.getBoolean("wake_mode_enabled", false)) "فعال (سرویس نیازمند بررسی)" else "خاموش"
-        val report = "گزارش سلامت JARVIS 1.8.6\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
+        val report = "گزارش سلامت JARVIS 1.8.7\nدستگاه: " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL +
             "\nاندروید: " + android.os.Build.VERSION.RELEASE + " / API " + android.os.Build.VERSION.SDK_INT +
             "\nمیکروفون: " + (if (mic) "مجوز داده شده" else "مجوز داده نشده") +
             "\nدسترسی موسیقی: " + (if (music) "موجود" else "موجود نیست") +
@@ -913,17 +931,19 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(10), dp(8), dp(10), dp(6))
             background = glass(if (isJarvis) Color.rgb(20, 16, 46) else Color.rgb(30, 22, 64),
                 if (isJarvis) Color.rgb(77, 65, 139) else Color.rgb(120, 84, 210), 16)
-            addView(TextView(this@MainActivity).apply {
+            val body = TextView(this@MainActivity).apply {
                 text = "$who: $message"; textSize = 14.5f; setLineSpacing(dp(3).toFloat(), 1.02f)
                 setTextColor(Color.rgb(239, 237, 250)); setTextIsSelectable(true)
                 textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
-            })
+            }
+            addView(body)
             if (isJarvis) addView(TextView(this@MainActivity).apply {
                 text = "🔊"; textSize = 17f; gravity = Gravity.CENTER
                 contentDescription = "پخش صوتی این پیام"
                 setPadding(dp(12), dp(4), dp(12), dp(2))
-                setOnClickListener { speakOnDemand(message) }
+                setOnClickListener { speakOnDemand(body.text.toString().removePrefix("$who: ")) }
             }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.START })
+            tag = body
         }
     }
 
@@ -976,6 +996,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val now = !prefs.getBoolean(key, default)
         prefs.edit().putBoolean(key, now).apply()
         addLog("JARVIS", "تنظیم تغییر کرد و ذخیره شد: " + if (now) "روشن" else "خاموش")
+    }
+
+    private val insetBase = HashMap<View, IntArray>()
+    override fun setContentView(view: View) {
+        applyImeInsets(view)
+        super.setContentView(view)
+    }
+
+    private fun applyImeInsets(v: View) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        val base = insetBase.getOrPut(v) { intArrayOf(v.paddingLeft, v.paddingTop, v.paddingRight, v.paddingBottom) }
+        val edgeToEdge = android.os.Build.VERSION.SDK_INT >= 35
+        v.setOnApplyWindowInsetsListener { view, insets ->
+            val sys = insets.getInsets(android.view.WindowInsets.Type.systemBars())
+            val ime = insets.getInsets(android.view.WindowInsets.Type.ime())
+            val bottom = if (edgeToEdge) maxOf(sys.bottom, ime.bottom) else ime.bottom.let { if (it > 0) it - sys.bottom.coerceAtLeast(0) else 0 }.coerceAtLeast(0)
+            view.setPadding(base[0] + if (edgeToEdge) sys.left else 0, base[1] + if (edgeToEdge) sys.top else 0,
+                base[2] + if (edgeToEdge) sys.right else 0, base[3] + bottom)
+            if (ime.bottom > 0) {
+                if (::fullChatScroll.isInitialized) fullChatScroll.post { fullChatScroll.fullScroll(View.FOCUS_DOWN) }
+                if (::chatScroll.isInitialized) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+            }
+            insets
+        }
+        v.requestApplyInsets()
     }
 
     private fun configureChatInput(et: EditText) {
@@ -1174,6 +1219,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     override fun onResume() {
         super.onResume()
         activityVisible = true
+        prefs.edit().putBoolean("activity_visible", true).apply()
         updatePermissionStatus()
         refreshAutoSmsToggle()
         scanGrantedDownloadFolder()
@@ -1195,8 +1241,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onPause() {
         activityVisible = false
+        prefs.edit().putBoolean("activity_visible", false).apply()
         liveModeActive = false
+        stopBargeInMonitor()
         setLiveAudioCommunicationMode(false)
+        applyTtsAudioRoute()
         cancelLiveRestart()
         if (wakeReceiverRegistered) {
             try { unregisterReceiver(wakeDetectedReceiver) } catch (_: Exception) {}
@@ -1228,6 +1277,101 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) { }
     }
 
+    private fun ttsStreamNow(): Int = if (liveModeActive) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+
+    private fun applyTtsAudioRoute() {
+        if (!::tts.isInitialized) return
+        try {
+            tts.setAudioAttributes(android.media.AudioAttributes.Builder()
+                .setUsage(if (liveModeActive) android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION else android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build())
+        } catch (_: Exception) { }
+        if (liveModeActive) try {
+            val am = getSystemService(AUDIO_SERVICE) as AudioManager
+            val max = am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+            if (am.getStreamVolume(AudioManager.STREAM_VOICE_CALL) < (max * 0.75).toInt())
+                am.setStreamVolume(AudioManager.STREAM_VOICE_CALL, (max * 0.8).toInt().coerceAtLeast(1), 0)
+        } catch (_: Exception) { }
+    }
+
+    // ---------- Barge-in: mic stays open in Live mode; user speech instantly silences JARVIS ----------
+    @Volatile private var bargeRun = false
+    private var bargeThread: Thread? = null
+
+    private fun startBargeInMonitor() {
+        if (bargeRun || !liveModeActive) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        bargeRun = true
+        bargeThread = Thread({
+            while (bargeRun && liveModeActive) {
+                val busy = prefs.getBoolean("tts_playback_active", false) || aiPending
+                if (!busy || androidRecognitionActive) { try { Thread.sleep(80) } catch (_: Exception) { return@Thread }; continue }
+                // Open the mic ONLY while JARVIS is busy; otherwise the speech recognizer owns it.
+                var rec: AudioRecord? = null
+                var aec: android.media.audiofx.AcousticEchoCanceler? = null
+                var ns: android.media.audiofx.NoiseSuppressor? = null
+                try {
+                    val rate = 16000
+                    val min = AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, rate,
+                        android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate / 2))
+                    if (rec.state != AudioRecord.STATE_INITIALIZED) { Thread.sleep(500); continue }
+                    try { if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) aec = android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { }
+                    try { if (android.media.audiofx.NoiseSuppressor.isAvailable()) ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { }
+                    rec.startRecording()
+                    val buf = ShortArray(rate / 20)   // 50 ms frames
+                    var baseline = 0.0; var baseN = 0; var loud = 0
+                    while (bargeRun && liveModeActive && (prefs.getBoolean("tts_playback_active", false) || aiPending) && !androidRecognitionActive) {
+                        val n = rec.read(buf, 0, buf.size)
+                        if (n <= 0) { Thread.sleep(20); continue }
+                        var sum = 0.0
+                        for (k in 0 until n) { val v = buf[k].toDouble(); sum += v * v }
+                        val rms = Math.sqrt(sum / n)
+                        if (baseN < 8) { baseline = (baseline * baseN + rms) / (baseN + 1); baseN++; continue }   // learn echo residual first
+                        val threshold = maxOf(baseline * 2.4, 1600.0)
+                        if (rms > threshold) loud++ else loud = maxOf(0, loud - 1)
+                        if (loud >= 6) {   // ~300 ms of sustained user speech
+                            bargeRun = false
+                            runOnUiThread { performBargeIn() }
+                            break
+                        }
+                    }
+                } catch (_: Exception) {
+                    try { Thread.sleep(300) } catch (_: Exception) { return@Thread }
+                } finally {
+                    try { rec?.stop() } catch (_: Exception) { }
+                    try { aec?.release() } catch (_: Exception) { }
+                    try { ns?.release() } catch (_: Exception) { }
+                    try { rec?.release() } catch (_: Exception) { }
+                }
+            }
+            bargeRun = false
+        }, "Jarvis-BargeIn").also { it.isDaemon = true; it.start() }
+    }
+
+    private fun stopBargeInMonitor() { bargeRun = false }
+
+    private fun performBargeIn() {
+        if (!liveModeActive || isFinishing) return
+        bargeEpoch++                       // invalidates any answer that is still being generated
+        streamActive = false; streamBatch.setLength(0); streamOutstanding.set(0)
+        aiPending = false
+        try { if (::tts.isInitialized) tts.stop() } catch (_: Exception) { }
+        setTtsPlaybackActive(false)
+        cancelTtsPlaybackWatchdog()
+        setOrbAudioLevel(0f)
+        setJarvisMode(JarvisOrbView.Mode.LISTENING)
+        if (::liveStatus.isInitialized) liveStatus.text = "می‌شنوم…"
+        androidRecognitionActive = false
+        destroySpeechRecognizer()
+        interruptionCommandHandled = false
+        startAndroidSpeechRecognition()    // bypass beginListening's "JARVIS is speaking" guard on purpose
+        // keep the monitor alive for the next turn
+        bargeRun = false
+        liveRestartHandler.postDelayed({ startBargeInMonitor() }, 300L)
+    }
+
     private fun toggleLiveMode() {
         if (liveModeActive) {
             stopLiveMode()
@@ -1235,6 +1379,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         liveModeActive = true
         setLiveAudioCommunicationMode(true)
+        applyTtsAudioRoute()
+        startBargeInMonitor()
         setContentView(liveRoot)
         liveStatus.text = "گفتگوی زنده فعال شد؛ حذف پژواک صدا فعال است…"
         if (::liveTranscriptView.isInitialized) liveTranscriptView.text = "متن گفتار تو هنگام صحبت اینجا نمایش داده می‌شود…"
@@ -1244,7 +1390,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun stopLiveMode() {
         liveModeActive = false
+        stopBargeInMonitor()
         setLiveAudioCommunicationMode(false)
+        applyTtsAudioRoute()
         cancelLiveRestart()
         if (androidRecognitionActive) {
             androidRecognitionActive = false
@@ -1269,7 +1417,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         e.apply()
     }
     private fun isWithinTtsEchoTail(): Boolean =
-        prefs.getBoolean("echo_guard_enabled", true) && System.currentTimeMillis() - prefs.getLong("tts_last_end_ms", 0L) < 900L
+        prefs.getBoolean("echo_guard_enabled", true) && System.currentTimeMillis() - prefs.getLong("tts_last_end_ms", 0L) < (if (liveModeActive) 350L else 900L)
 
     private fun looksLikeOwnSpeech(heard: String): Boolean {
         fun norm(t: String) = t.lowercase().replace("ي","ی").replace("ك","ک")
@@ -1291,7 +1439,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 beginListening()
             }
         }
-        liveRestartHandler.postDelayed(liveRestartRunnable!!, 900L)
+        liveRestartHandler.postDelayed(liveRestartRunnable!!, if (liveModeActive) 250L else 900L)
     }
 
     private fun beginListening() {
@@ -3335,16 +3483,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         status.text = if (onlineConfigured) "در حال اتصال امن به دستیار آنلاین…" else "در حال فکر کردن روی گوشی…"
         setJarvisMode(JarvisOrbView.Mode.THINKING)
         val historySnapshot = try { JSONArray(conversation.toString()) } catch (_: Exception) { JSONArray() }
+        val myEpoch = bargeEpoch
+        aiPending = true
         executor.execute {
             try {
                 val answer = if (onlineConfigured) {
                     try {
+                        runOnUiThread { beginStreamUi() }
                         agentCore.askOnline(
                             prompt.take(2400),
                             maxOutputChars = 4500,
-                            history = historySnapshot
+                            history = historySnapshot,
+                            onDelta = { piece -> onStreamDelta(piece) }
                         ).trim()
                     } catch (onlineError: Exception) {
+                        runOnUiThread {
+                            streamActive = false
+                            (liveBubbleHome?.parent as? View)?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+                            (liveBubbleFull?.parent as? View)?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+                            liveBubbleHome = null; liveBubbleFull = null
+                        }
                         if (!localEnabled || !localAi.isLoaded()) throw onlineError
                         runOnUiThread { status.text = "اتصال آنلاین ناموفق؛ تلاش با مدل محلی…" }
                         val localPrompt = agentCore.buildLocalPrompt(prompt, historySnapshot)
@@ -3357,8 +3515,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val cleaned = answer.replace(Regex("<think>[\\s\\S]*?</think>"), "").trim()
                 if (cleaned.isBlank()) throw IllegalStateException("پاسخ دستیار خالی بود.")
                 runOnUiThread {
+                    aiPending = false
+                    if (myEpoch != bargeEpoch) return@runOnUiThread   // user interrupted: drop this stale answer
                     val action = parseAiAction(cleaned)
                     if (action != null) {
+                        if (liveBubbleFull != null) finishStreamUi(cleaned)
                         val command = action.optString("command", "").trim()
                         if (isAllowedAiCommand(command)) {
                             val message = "برای اجرای این فرمان تأیید تو لازم است: $command"
@@ -3371,6 +3532,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             addConversationMessage("assistant", message)
                             speak(message)
                         }
+                    } else if (onlineConfigured && streamQueued >= 0 && liveBubbleFull != null) {
+                        // Already shown live while streaming; just finish speech and record history.
+                        addConversationMessage("assistant", cleaned)
+                        status.text = "پاسخ دستیار آنلاین آماده شد"
+                        finishStreamUi(cleaned)
                     } else {
                         addLog("JARVIS", cleaned)
                         addConversationMessage("assistant", cleaned)
@@ -3379,9 +3545,109 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
             } catch (e: Exception) {
-                runOnUiThread { reply("پاسخ‌گویی ناموفق بود: ${e.message ?: "خطای ناشناخته"}") }
+                runOnUiThread { aiPending = false; if (myEpoch == bargeEpoch) reply("پاسخ‌گویی ناموفق بود: ${e.message ?: "خطای ناشناخته"}") }
             }
         }
+    }
+
+    // ---------- Streaming reply: live text + sentence-by-sentence speech ----------
+    private var liveBubbleHome: TextView? = null
+    private var liveBubbleFull: TextView? = null
+    private val streamText = StringBuilder()
+    private var streamSpoken = 0
+    private var streamPending: String? = null
+    private val streamBatch = StringBuilder()
+    private val streamOutstanding = java.util.concurrent.atomic.AtomicInteger(0)
+    @Volatile private var bargeEpoch = 0
+    @Volatile private var aiPending = false
+    private var streamQueued = 0
+    private var streamIsAction = false
+    private var streamActive = false
+    private var streamRenderPosted = false
+
+    private fun beginStreamUi() {
+        streamText.setLength(0); streamBatch.setLength(0); streamSpoken = 0; streamPending = null; streamQueued = 0; streamOutstanding.set(0)
+        streamIsAction = false; streamActive = true; streamRenderPosted = false
+        val h = makeBubble("JARVIS", "…")
+        val f = makeBubble("JARVIS", "…")
+        if (::homeChatList.isInitialized) homeChatList.addView(h, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+        fullChatList.addView(f, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+        liveBubbleHome = h.tag as? TextView; liveBubbleFull = f.tag as? TextView
+        if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.THINKING)
+    }
+
+    private fun renderStream() {
+        val shown = "JARVIS: " + streamText.toString()
+        liveBubbleHome?.text = shown; liveBubbleFull?.text = shown
+        if (liveModeActive && ::liveStatus.isInitialized) liveStatus.text = streamText.toString()
+        if (::chatScroll.isInitialized) chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+        if (::fullChatScroll.isInitialized) fullChatScroll.post { fullChatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun onStreamDelta(piece: String) {
+        runOnUiThread {
+            if (!streamActive) return@runOnUiThread
+            streamText.append(piece)
+            val head = streamText.trimStart()
+            if (head.startsWith("{") || head.startsWith("`")) { streamIsAction = true; return@runOnUiThread }
+            if (!streamRenderPosted) {
+                streamRenderPosted = true
+                Handler(Looper.getMainLooper()).postDelayed({ streamRenderPosted = false; if (streamActive && !streamIsAction) renderStream() }, 60L)
+            }
+            // speak completed sentences while the rest is still being generated
+            val ready = streamText.substring(streamSpoken)
+            val cut = ready.indexOfLast { it in ".!?؟…\n" }
+            if (cut >= 0 && ready.substring(0, cut + 1).trim().length >= 12) {
+                val sentence = ready.substring(0, cut + 1).trim()
+                streamSpoken += cut + 1
+                if (streamQueued == 0 && streamBatch.isEmpty()) queueStreamSpeech(sentence, last = false)   // first sentence: start talking now
+                else {
+                    streamBatch.append(' ').append(sentence)
+                    if (streamBatch.length >= 160) { queueStreamSpeech(streamBatch.toString(), last = false); streamBatch.setLength(0) }
+                }
+            }
+        }
+    }
+
+    private fun queueStreamSpeech(rawText: String, last: Boolean) {
+        val text = cleanForSpeech(rawText)
+        if (!::tts.isInitialized || !ttsReady || text.isBlank() || !prefs.getBoolean("auto_speak_enabled", true)) return
+        if (streamQueued == 0) { lastSpeechText = ""; setTtsPlaybackActive(true); lastTtsEvent = "درخواست پخش ارسال شد" }
+        lastSpeechText = (lastSpeechText + " " + text).trim()
+        val id = "jarvis_stream_${if (last) "t" else "p"}$streamQueued"
+        val r = try {
+            tts.speak(text, if (streamQueued == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, android.os.Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, ttsStreamNow())
+            }, id)
+        } catch (_: Exception) { TextToSpeech.ERROR }
+        if (r == TextToSpeech.ERROR) setTtsPlaybackActive(false) else { streamQueued++; streamOutstanding.incrementAndGet() }
+        if (streamQueued == 1) scheduleTtsPlaybackWatchdog()
+    }
+
+    // Returns the final cleaned answer after the stream ends; speaks the held-back tail as the final utterance.
+    private fun finishStreamUi(finalAnswer: String) {
+        streamActive = false
+        if (streamIsAction) {
+            // JSON action: remove the placeholder bubbles; the normal action path will handle it.
+            (liveBubbleHome?.parent as? View)?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+            (liveBubbleFull?.parent as? View)?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+            return
+        }
+        val shown = "JARVIS: $finalAnswer"
+        liveBubbleHome?.text = shown; liveBubbleFull?.text = shown
+        var tail = (streamBatch.toString() + " " + streamText.substring(streamSpoken.coerceAtMost(streamText.length))).trim()
+        streamBatch.setLength(0)
+        // Server did not stream (single JSON reply): speak the whole answer now.
+        if (streamText.isBlank()) tail = finalAnswer.trim()
+        if (tail.isNotBlank()) queueStreamSpeech(tail, last = true)
+        else if (streamQueued > 0 && streamOutstanding.get() <= 0) {
+            // everything already finished playing before the stream ended
+            setTtsPlaybackActive(false)
+            if (liveModeActive) scheduleLiveRestart()
+        }
+        if (streamQueued == 0) { setJarvisMode(JarvisOrbView.Mode.IDLE) }
+        liveBubbleHome = null; liveBubbleFull = null
     }
 
     private fun parseAiAction(raw: String): JSONObject? {
@@ -3423,6 +3689,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun reply(message: String) { status.text = message; if (::liveStatus.isInitialized) liveStatus.text = message; addLog("JARVIS", message); if (prefs.getBoolean("auto_speak_enabled", true)) speak(message) }
+    private fun cleanForSpeech(t: String): String = t
+        .replace(Regex("https?://\\S+"), " لینک ")
+        .replace(Regex("[*_#`>~|\\[\\]{}()<>«»\"'“”‘’\\\\/]"), " ")
+        .replace(Regex("[\\p{So}\\p{Cs}\\p{Sk}\\u200d\\ufe0f]"), " ")
+        .replace(Regex("[.!?؟…،,;؛:\\-–—]+"), " ")
+        .replace(Regex("\\s+"), " ").trim()
+
+    private fun splitForFastSpeech(text: String): List<String> {
+        val sentences = text.split(Regex("(?<=[.!?؟…\\n])\\s*")).map { it.trim() }.filter { it.isNotEmpty() }
+        if (sentences.isEmpty()) return listOf(cleanForSpeech(text))
+        val out = mutableListOf<String>()
+        // First chunk = first sentence only (fast start); everything else in few long chunks (no gaps).
+        out.add(cleanForSpeech(sentences.first()))
+        var cur = StringBuilder()
+        for (sent in sentences.drop(1)) {
+            if (cur.isNotEmpty() && cur.length + sent.length > 700) { out.add(cleanForSpeech(cur.toString())); cur = StringBuilder() }
+            if (cur.isNotEmpty()) cur.append(' ')
+            cur.append(sent)
+        }
+        if (cur.isNotEmpty()) out.add(cleanForSpeech(cur.toString()))
+        return out.filter { it.isNotBlank() }.flatMap { c -> if (c.length <= 3900) listOf(c) else c.chunked(3000) }
+    }
+
     private fun speak(message: String) {
         if (::liveStatus.isInitialized) liveStatus.text = message
         if (!::tts.isInitialized) {
@@ -3438,21 +3727,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         lastSpeechText = message.trim()
-        // Lock microphone/wake capture as soon as playback is queued, not only after onStart.
         setTtsPlaybackActive(true)
         lastTtsEvent = "درخواست پخش ارسال شد"
         lastTtsError = "ندارد"
         lastTtsAudioPeak = 0f
-        if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.SPEAKING)
+        if (::orbView.isInitialized) setJarvisMode(JarvisOrbView.Mode.THINKING)
         val result = try {
-            tts.setAudioAttributes(android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build())
-            tts.speak(message.trim(), TextToSpeech.QUEUE_FLUSH, android.os.Bundle().apply {
-                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
-            }, "jarvis_${System.nanoTime()}")
+            val chunks = splitForFastSpeech(message.trim())
+            val baseId = "jarvis_${System.nanoTime()}"
+            var firstResult = TextToSpeech.ERROR
+            chunks.forEachIndexed { idx, chunk ->
+                val id = if (idx == chunks.lastIndex) baseId + "_last" else baseId + "_p$idx"
+                val r = tts.speak(chunk, if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, android.os.Bundle().apply {
+                    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                    putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, ttsStreamNow())
+                }, id)
+                if (idx == 0) firstResult = r
+            }
+            firstResult
         } catch (_: Exception) { TextToSpeech.ERROR }
         if (result == TextToSpeech.ERROR) {
             setTtsPlaybackActive(false)
@@ -3593,6 +3885,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     runOnUiThread { if (::orbView.isInitialized) { setJarvisMode(JarvisOrbView.Mode.SPEAKING); setOrbAudioLevel(0.15f) } }
                 }
                 override fun onDone(utteranceId: String?) {
+                    if (utteranceId != null && utteranceId.startsWith("jarvis_stream")) {
+                        if (streamOutstanding.decrementAndGet() > 0 || streamActive) return
+                        streamOutstanding.set(0)
+                    } else if (utteranceId != null && utteranceId.startsWith("jarvis_") && !utteranceId.endsWith("_last")) return
                     setTtsPlaybackActive(false)
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "پخش گفتار کامل شد"
@@ -3612,6 +3908,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }
                 }
                 override fun onError(utteranceId: String?) {
+                    streamOutstanding.set(0)
                     setTtsPlaybackActive(false)
                     cancelTtsPlaybackWatchdog()
                     lastTtsEvent = "خطا هنگام پخش گفتار"

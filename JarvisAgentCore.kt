@@ -71,7 +71,7 @@ class JarvisAgentCore(context: Context) {
         پاسخ پیش‌فرض فارسی، روشن، کاربردی و متناسب با سطح دانش کاربر باشد.
     """.trimIndent()
 
-    fun askOnline(userText: String, maxInputChars: Int = 12000, maxOutputChars: Int = 12000, history: JSONArray? = null, connectTimeoutMs: Int = 5000, readTimeoutMs: Int = 18000): String {
+    fun askOnline(userText: String, maxInputChars: Int = 12000, maxOutputChars: Int = 12000, history: JSONArray? = null, connectTimeoutMs: Int = 5000, readTimeoutMs: Int = 18000, onDelta: ((String) -> Unit)? = null): String {
         require(userText.isNotBlank()) { "پیام خالی است." }
         val target = normalizedEndpoint()
         val modelName = model().trim()
@@ -84,7 +84,7 @@ class JarvisAgentCore(context: Context) {
             doOutput = true
             useCaches = false
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Accept", if (onDelta != null) "text/event-stream, application/json" else "application/json")
             setRequestProperty("Connection", "close")
             if (URL(target).host.endsWith(".p.rapidapi.com", ignoreCase = true)) {
                 if (apiKey().isNotBlank()) setRequestProperty("X-RapidAPI-Key", apiKey().trim())
@@ -101,12 +101,12 @@ class JarvisAgentCore(context: Context) {
                 val lastItem = history.optJSONObject(history.length() - 1)
                 val historyEnd = if (lastItem?.optString("role") == "user" &&
                     lastItem.optString("content").trim() == userText.trim()) history.length() - 1 else history.length()
-                val first = (historyEnd - 6).coerceAtLeast(0)
+                val first = (historyEnd - 4).coerceAtLeast(0)
                 for (i in first until historyEnd) {
                     val item = history.optJSONObject(i) ?: continue
                     val role = item.optString("role", "")
                     if (role != "user" && role != "assistant") continue
-                    val content = item.optString("content", "").takeLast(1200)
+                    val content = item.optString("content", "").takeLast(700)
                     if (content.isNotBlank()) {
                         messages.put(JSONObject().put("role", role).put("content", content))
                     }
@@ -118,12 +118,36 @@ class JarvisAgentCore(context: Context) {
                 .put("model", modelName)
                 .put("messages", messages)
                 .put("temperature", 0.35)
-                .put("stream", false)
+                .put("max_tokens", 900)
+                .put("stream", onDelta != null)
                 .toString()
 
             connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val isSse = code in 200..299 && onDelta != null &&
+                (connection.contentType ?: "").contains("event-stream", ignoreCase = true)
+            if (isSse) {
+                // Streaming (SSE): deliver text as it is produced so the UI and the voice can start immediately.
+                val full = StringBuilder()
+                stream!!.bufferedReader(Charsets.UTF_8).use { reader ->
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (!line.startsWith("data:")) continue
+                        val payload = line.removePrefix("data:").trim()
+                        if (payload == "[DONE]") break
+                        if (payload.isEmpty()) continue
+                        val piece = try {
+                            JSONObject(payload).optJSONArray("choices")?.optJSONObject(0)
+                                ?.optJSONObject("delta")?.optString("content", "").orEmpty()
+                        } catch (_: Exception) { "" }
+                        if (piece.isNotEmpty()) { full.append(piece); onDelta?.invoke(piece) }
+                    }
+                }
+                val streamed = full.toString().trim()
+                if (streamed.isBlank()) throw IllegalStateException("پاسخ سرویس آنلاین خالی بود.")
+                return streamed.take(maxOutputChars.coerceIn(1000, 60000))
+            }
             val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
 
             if (code !in 200..299) {
