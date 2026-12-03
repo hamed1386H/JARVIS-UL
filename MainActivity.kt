@@ -1032,26 +1032,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             isLongClickable = true
             isCursorVisible = true
             showSoftInputOnFocus = true
-            setSingleLine(false)
+            // Keep the composer a real single-line editor. Some third-party Persian
+            // IMEs fail to attach to a dynamically reconfigured multiline EditText.
+            setSingleLine(true)
             minLines = 1
-            maxLines = 4
-            // Explicit multiline text input keeps Persian/third-party IMEs attached to
-            // the EditText instead of leaving a visible keyboard that cannot enter text.
+            maxLines = 1
+            setHorizontallyScrolling(false)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
-                android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+                android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or
+                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setTextIsSelectable(false)
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND or
                 android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or
                 android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
-            // Wait until the view has focus and is attached before asking Android to show the IME.
             setOnClickListener {
-                if (!hasFocus()) requestFocus()
+                requestFocusFromTouch()
                 post {
-                    (context.getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
-                        ?.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                    val imm = context.getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                    imm?.restartInput(this)
+                    imm?.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
                 }
             }
         }
