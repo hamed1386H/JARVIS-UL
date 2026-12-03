@@ -1025,20 +1025,35 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun configureChatInput(et: EditText) {
         et.apply {
-            isEnabled = true; isFocusable = true; isFocusableInTouchMode = true
-            isClickable = true; isLongClickable = true; isCursorVisible = true
-            setSingleLine(false); maxLines = 4; minLines = 1
+            isEnabled = true
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isClickable = true
+            isLongClickable = true
+            isCursorVisible = true
+            showSoftInputOnFocus = true
+            setSingleLine(false)
+            minLines = 1
+            maxLines = 4
+            // Explicit multiline text input keeps Persian/third-party IMEs attached to
+            // the EditText instead of leaving a visible keyboard that cannot enter text.
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND or
-                android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-                android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
-            setRawInputType(inputType)
             setTextIsSelectable(false)
             textDirection = View.TEXT_DIRECTION_FIRST_STRONG_RTL
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-            // Always bring the keyboard up on tap, even if focus was lost to the orb/overlay.
-            setOnClickListener { requestFocus(); (getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT) }
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
+            // Wait until the view has focus and is attached before asking Android to show the IME.
+            setOnClickListener {
+                if (!hasFocus()) requestFocus()
+                post {
+                    (context.getSystemService(INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                        ?.showSoftInput(this, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
         }
     }
 
@@ -1580,7 +1595,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fa-IR")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                // Shorten the recognizer's end-of-utterance wait in Live mode so replies start sooner.
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 250L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 550L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 850L)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
             }
             recognizer.startListening(intent)
@@ -3596,8 +3615,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             // speak completed sentences while the rest is still being generated
             val ready = streamText.substring(streamSpoken)
-            val cut = ready.indexOfLast { it in ".!?؟…\n" }
-            if (cut >= 0 && ready.substring(0, cut + 1).trim().length >= 12) {
+            // In Live mode, a natural comma-sized phrase is enough to start speaking;
+            // do not wait for the model to finish a long sentence.
+            val cut = ready.indexOfLast { it in ".!?؟…،,\n" }
+            val firstChunkMinimum = if (liveModeActive && streamQueued == 0) 24 else 12
+            if (cut >= 0 && ready.substring(0, cut + 1).trim().length >= firstChunkMinimum) {
                 val sentence = ready.substring(0, cut + 1).trim()
                 streamSpoken += cut + 1
                 if (streamQueued == 0 && streamBatch.isEmpty()) queueStreamSpeech(sentence, last = false)   // first sentence: start talking now
